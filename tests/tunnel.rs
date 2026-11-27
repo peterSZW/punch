@@ -64,7 +64,7 @@ async fn body() -> anyhow::Result<()> {
     assert!(index.body.contains("/dl/punch-macos"));
     assert!(index.body.contains("/dl/punch-linux"));
     assert!(index.body.contains("/dl/punch-windows.exe"));
-    assert!(index.body.contains("--secret <secret>"), "{index:?}");
+    assert!(index.body.contains("-s <secret>"), "{index:?}");
     assert!(!index.body.contains("-m "), "{index:?}");
     assert!(index.body.contains("设置"), "{index:?}");
     assert!(!index.body.contains("test-key-123456"), "{index:?}");
@@ -246,13 +246,10 @@ async fn body() -> anyhow::Result<()> {
         local_dir: Some(other.clone()),
     };
     let second_task = tokio::spawn(punch::client::run(second, stop_tx.subscribe()));
-    let joined = timeout(Duration::from_secs(8), client_task)
+    let joined = timeout(Duration::from_secs(8), second_task)
         .await
-        .expect("first client did not stop")?;
-    let err = joined.expect_err("first client should stop");
-    let message = format!("{err:#}");
-    assert!(message.contains("另一台"), "{message}");
-    let _ = wait_addr(&other).await?;
+        .expect("duplicate client did not exit")?;
+    assert!(joined.is_ok(), "duplicate client should exit: {joined:?}");
     copy_marked(public, &patterned(4096)).await?;
 
     let rotated = https(
@@ -284,9 +281,115 @@ async fn body() -> anyhow::Result<()> {
     .await?;
     assert_eq!(short.status, 400, "{short:?}");
 
+    let reverse_port = {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        port
+    };
+    let reverse = https(
+        web,
+        &cert_path,
+        "POST",
+        "/api/mappings",
+        Some("rotated-key-99"),
+        Some(&format!(
+            r#"{{"client_name":"edge","bind":"127.0.0.1:{reverse_port}","target":"127.0.0.1:{}","reverse":true}}"#,
+            echo.port()
+        )),
+    )
+    .await?;
+    assert_eq!(reverse.status, 201, "{reverse:?}");
+    assert!(reverse.body.contains("\"reverse\":true"), "{reverse:?}");
+    let reverse_addr: std::net::SocketAddr = format!("127.0.0.1:{reverse_port}").parse()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if timeout(Duration::from_millis(200), tokio::net::TcpStream::connect(reverse_addr))
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .is_some()
+        {
+            break;
+        }
+        if std::time::Instant::now() > deadline {
+            anyhow::bail!("reverse listen {reverse_addr} did not open: {}", reverse.body);
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    copy_through(reverse_addr, &patterned(4096)).await?;
+
+    let backup = https(
+        web,
+        &cert_path,
+        "GET",
+        "/api/backup",
+        Some("rotated-key-99"),
+        None,
+    )
+    .await?;
+    assert_eq!(backup.status, 200, "{backup:?}");
+    assert!(backup.body.contains(secret), "{backup:?}");
+    assert!(backup.body.contains("\"reverse\":true"), "{backup:?}");
+    let uploaded = https(
+        web,
+        &cert_path,
+        "POST",
+        "/api/backup",
+        Some("rotated-key-99"),
+        Some(&backup.body),
+    )
+    .await?;
+    assert_eq!(uploaded.status, 200, "{uploaded:?}");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if timeout(Duration::from_millis(200), tokio::net::TcpStream::connect(reverse_addr))
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .is_some()
+        {
+            break;
+        }
+        if std::time::Instant::now() > deadline {
+            anyhow::bail!("reverse listen did not return after upload: {}", uploaded.body);
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    copy_through(reverse_addr, &patterned(2048)).await?;
+
+    let first_bad = std::time::Instant::now();
+    let bad = https(
+        web,
+        &cert_path,
+        "GET",
+        "/api/ping",
+        Some("wrong-key-000"),
+        None,
+    )
+    .await?;
+    assert_eq!(bad.status, 401, "{bad:?}");
+    assert!(first_bad.elapsed() < Duration::from_secs(2), "first wrong key should not wait");
+    let second = std::time::Instant::now();
+    let bad_again = https(
+        web,
+        &cert_path,
+        "GET",
+        "/api/ping",
+        Some("wrong-key-001"),
+        None,
+    )
+    .await?;
+    assert_eq!(bad_again.status, 401, "{bad_again:?}");
+    assert!(
+        second.elapsed() >= Duration::from_millis(4500),
+        "next api key check waited {:?}",
+        second.elapsed()
+    );
+
     let _ = stop_tx.send(true);
     let _ = timeout(Duration::from_secs(3), server_task).await;
-    let _ = timeout(Duration::from_secs(3), second_task).await;
+    let _ = timeout(Duration::from_secs(3), client_task).await;
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

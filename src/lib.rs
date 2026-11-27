@@ -14,6 +14,7 @@ pub mod catalog;
 pub mod cert;
 pub mod client;
 pub mod config;
+pub mod guard;
 pub mod ioframe;
 pub mod minihttp;
 pub mod netutil;

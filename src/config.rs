@@ -142,7 +142,7 @@ impl ServerConfig {
 
 fn parse_listen(value: &str, field: &str) -> Result<SocketAddr> {
     value.parse().with_context(|| {
-        format!("{field} 必须是 ip:port，例如 0.0.0.0:8024 或 127.0.0.1:8024，当前是 {value}")
+        format!("{field} 必须是 ip:port，例如 0.0.0.0:6100 或 127.0.0.1:6100，当前是 {value}")
     })
 }
 
@@ -240,12 +240,12 @@ fn is_api_key_line(line: &str) -> bool {
 
 fn default_config() -> ServerConfig {
     ServerConfig {
-        control_listen: "0.0.0.0:8024".into(),
-        data_listen: "0.0.0.0:8025".into(),
+        control_listen: "0.0.0.0:6100".into(),
+        data_listen: "0.0.0.0:6101".into(),
         api_key: random_hex(24),
         config_path: PathBuf::new(),
         web: WebCfg {
-            listen: "0.0.0.0:8443".into(),
+            listen: "0.0.0.0:6102".into(),
             cert: "certs/cert.pem".into(),
             key: "certs/key.pem".into(),
         },
@@ -468,10 +468,10 @@ mod tests {
         let cfg = default_config();
         let text = render_yaml(&cfg);
         let parsed = ServerConfig::parse_yaml(&text).unwrap();
-        assert_eq!(parsed.control_listen, "0.0.0.0:8024");
-        assert_eq!(parsed.data_listen, "0.0.0.0:8025");
+        assert_eq!(parsed.control_listen, "0.0.0.0:6100");
+        assert_eq!(parsed.data_listen, "0.0.0.0:6101");
         assert_eq!(parsed.api_key, cfg.api_key);
-        assert_eq!(parsed.web.listen, "0.0.0.0:8443");
+        assert_eq!(parsed.web.listen, "0.0.0.0:6102");
         assert_eq!(parsed.tcp.pipe_size, 256 * 1024);
         assert_eq!(parsed.pool.idle, 16);
     }

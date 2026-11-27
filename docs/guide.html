@@ -226,9 +226,18 @@
   <h2 id="start">跑起来</h2>
   <p>发布二进制是 <code>target/release/punch</code>。第一次执行服务端时，当前目录没有 <code>punch-server.yaml</code> 就会生成配置，并写一份自签名证书。终端会打出 api key，只在生成那一次出现。</p>
   <pre><code>punch server
-punch client --server 127.0.0.1:8024 --secret &lt;secret&gt;</code></pre>
-  <p>然后访问 <code>http://&lt;服务端&gt;:18080</code>，连接会到客户端能访问的 <code>10.0.0.8:80</code>。管理页是 <code>https://&lt;服务端&gt;:8443/</code>，证书域名是 <code>localhost</code>，浏览器需要信任这张自签名证书。</p>
-  <div class="note">默认端口：控制 <code>0.0.0.0:8024</code>，数据 <code>0.0.0.0:8025</code>，管理页 <code>0.0.0.0:8443</code>。客户端连的是控制端口。数据端口由服务端在握手里告诉客户端，客户端用同一台机器的地址去连。</div>
+punch client -s &lt;secret&gt;
+punch client --server 127.0.0.1:6100 -s &lt;secret&gt;</code></pre>
+  <p>然后访问 <code>http://&lt;服务端&gt;:18080</code>，连接会到客户端能访问的 <code>10.0.0.8:80</code>。管理页是 <code>https://&lt;服务端&gt;:6102/</code>，证书域名是 <code>localhost</code>，浏览器需要信任这张自签名证书。</p>
+  <div class="note">默认端口：控制 <code>0.0.0.0:6100</code>，数据 <code>0.0.0.0:6101</code>，管理页 <code>0.0.0.0:6102</code>。客户端连的是控制端口。数据端口由服务端在握手里告诉客户端，客户端用同一台机器的地址去连。</div>
+  <h3>一直开着</h3>
+  <p>前台的 <code>punch server -c punch-server.yaml</code> 会占住终端。开机自启用 systemd：工作目录放 yaml、证书和名册，<code>ExecStart</code> 指向二进制并带上 <code>-c</code>。<code>Restart=on-failure</code> 会在进程异常退出后再拉起。日志用 <code>journalctl -u punch</code>，详细程度由 <code>RUST_LOG</code> 决定，常用 <code>info</code>。</p>
+  <pre><code>systemctl status punch
+journalctl -u punch -n 40 --no-pager
+systemctl restart punch</code></pre>
+  <p>公网这台的单元是 <code>punch.service</code>。工作目录 <code>/var/local/punch</code>，进程是 <code>/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml</code>。yaml 里的端口是控制 <code>6100</code>、数据 <code>6101</code>、管理页 <code>6102</code>。改端口先改 yaml 再重启。客户端名册是旁边的 <code>punch-clients.json</code>，拉黑记录是 <code>punch-guard.json</code>。Windows 下载包不能启动服务端。</p>
+  <pre><code>punch server black list -c /var/local/punch/punch-server.yaml
+punch server black rm 192.168.1.1 -c /var/local/punch/punch-server.yaml</code></pre>
 
   <h2 id="path">数据怎么走</h2>
   <div class="flow">
@@ -265,18 +274,18 @@ punch map del 3</code></pre>
   <p>客户端在线时，可以用管理页或下面的请求增加一条。客户端当时不在线也可以先开：监听先起来，等这个名字的客户端回来再开始转发。</p>
   <pre><code>curl -k -H "X-Api-Key: KEY" -H "Content-Type: application/json" \
   -d '{"client_name":"edge","bind":"0.0.0.0:18080","target":"10.0.0.8:80"}' \
-  https://127.0.0.1:8443/api/mappings</code></pre>
+  https://127.0.0.1:6102/api/mappings</code></pre>
   <p>成功是 HTTP 201。正文里有映射 id、实际绑定的 <code>bind</code>、<code>target</code>。目标当时拨不通时，映射仍然保留，<code>warning</code> 里是原因。监听地址绑不上（端口被占用、地址不合法）是 HTTP 400，事件类型是 <code>bind_fail</code>。</p>
   <p><code>bind</code> 必须是 <code>ip:port</code>，不能写域名。端口可以是 <code>0</code>，表示由系统分配，实际端口在响应和管理页里。同一 IP 上，非 0 端口不能和已有映射冲突。</p>
 
   <h2 id="config">配置文件</h2>
   <p>默认读 <code>./punch-server.yaml</code>，用 <code>punch server -c FILE</code> 换路径。文件不存在就生成。相对路径的证书按 yaml 所在目录解析。只支持这种两层结构：顶层键、缩进一层的段落、<code>#</code> 注释、引号字符串。</p>
-  <pre><code>control_listen: "0.0.0.0:8024"
-data_listen: "0.0.0.0:8025"
+  <pre><code>control_listen: "0.0.0.0:6100"
+data_listen: "0.0.0.0:6101"
 api_key: "至少 8 个字符"
 
 web:
-  listen: "0.0.0.0:8443"
+  listen: "0.0.0.0:6102"
   cert: "certs/cert.pem"
   key: "certs/key.pem"
 
@@ -310,30 +319,30 @@ pool:
   <table>
     <thead><tr><th>参数</th><th>作用</th></tr></thead>
     <tbody>
-      <tr><td><code>-s, --server HOST:PORT</code></td><td>服务端控制地址。可以是 IP，也可以是能解析的域名。</td></tr>
-      <tr><td><code>--secret SECRET</code></td><td>管理页给这个客户端分配的 secret。8 到 128 个字符。同一把 secret 只能有一台机器连着，后来的登录会让原来的退出并且不再重连。</td></tr>
+      <tr><td><code>--server HOST:PORT</code></td><td>服务端控制地址。可以是 IP，也可以是能解析的域名。省略时是 <code>gzfjsoft.com:6100</code>。</td></tr>
+      <tr><td><code>-s, --secret SECRET</code></td><td>管理页给这个客户端分配的 secret。8 到 128 个字符。同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出，原来的继续听端口。</td></tr>
       <tr><td><code>--bench ADDR</code></td><td>在客户端开一个明文 HTTP，用来压测隧道。</td></tr>
       <tr><td><code>--expose-bench BIND</code></td><td>把上面的 HTTP 映射到服务端的 BIND。需要同时写 <code>--bench</code>，并且这个客户端要被允许自己改映射。</td></tr>
       <tr><td><code>--pool N</code></td><td>预连接数量。省略则用服务端通告的 <code>pool.idle</code>，并且不会超过 <code>max_idle</code>。</td></tr>
     </tbody>
   </table>
-  <p>控制连接断开后，客户端会从 1 秒开始重试，最长间隔 15 秒。日志用环境变量 <code>RUST_LOG=debug</code> 打到标准错误，可选 <code>error</code>、<code>warn</code>、<code>info</code>、<code>debug</code>。</p>
+  <p>连不上服务端时，10 秒后重试。连上之后控制连接断开，从 1 秒开始重试，最长间隔 15 秒。日志用环境变量 <code>RUST_LOG=debug</code> 打到标准错误，可选 <code>error</code>、<code>warn</code>、<code>info</code>、<code>debug</code>。</p>
 
   <h2 id="web">管理页</h2>
   <p>页面编译进二进制，部署时不带额外文件。打开管理页后用顶部页签切换，不要在一个长页面里找功能。密钥只放在这个标签页的 <code>sessionStorage</code> 里，页面源码和接口响应都不会把当前密钥写出来。</p>
   <ul>
-    <li><strong>客户端</strong>：不用登录。三个系统的下载，以及怎么用 <code>--secret &lt;secret&gt;</code> 连接。页面源码里没有真实 secret。</li>
+    <li><strong>客户端</strong>：不用登录。三个系统的下载，以及怎么用 <code>-s &lt;secret&gt;</code> 连接。页面源码里没有真实 secret。</li>
     <li><strong>账号</strong>：登录后新建客户端、复制 secret、允许或禁止它自己改映射、更换 secret、删除。更换 secret 或删除会让当前连接退出。</li>
     <li><strong>概览</strong>：在线客户端、映射、正在转发的连接、流量，以及控制通道、数据通道、管理页各自的地址。</li>
-    <li><strong>映射</strong>：选择客户端（可以离线），监听 <code>0.0.0.0</code> 或 <code>127.0.0.1</code>，填写目标 <code>host:port</code>。表格里可以直接改监听和目标。正常是绿色，客户端不在线是黄色，最近一次错误是红色。</li>
+    <li><strong>映射</strong>：选择客户端（可以离线）。正向映射是服务端监听、客户端去连接目标。反向映射是客户端监听本地端口，把连接转到服务端的 <code>127.0.0.1:端口</code>。表格里可以直接改监听和目标。正常是绿色，客户端不在线是黄色，最近一次错误是红色。</li>
     <li><strong>事件</strong>：上线、下线、绑定失败、目标没监听、目标不可达。同一句错误五秒内不重复。</li>
-    <li><strong>设置</strong>：登录后修改管理页的 api key。这把 key 不给客户端用。新密钥写回 yaml，立刻生效。其他管理页会退出。</li>
+    <li><strong>设置</strong>：登录后修改管理页的 api key，解除被暂停或禁止的 IP，下载或上传全部客户端和端口映射。上传会替换这些配置，不改 api key。这把 key 不给客户端用。新密钥写回 yaml，立刻生效。其他管理页会退出。</li>
   </ul>
   <p><code>/</code>、<code>/healthz</code>、<code>/favicon.ico</code> 和 <code>/dl/punch-macos</code>、<code>/dl/punch-linux</code>、<code>/dl/punch-windows.exe</code> 不需要密钥。<code>/healthz</code> 返回 <code>ok</code>。</p>
   <div class="warnbox"><strong>证书。</strong>管理页用系统 OpenSSL 读 PEM，和 nginx 同一套：证书链文件加私钥文件。私钥可以是 <code>PRIVATE KEY</code>、<code>RSA PRIVATE KEY</code> 或 <code>EC PRIVATE KEY</code>。换证书时改 yaml 里的路径，两份文件都放好，然后重启服务端。</div>
 
   <h2 id="api">HTTP 接口</h2>
-  <p><code>/api/</code> 下面都要带密钥，请求头用 <code>X-Api-Key</code>，或 <code>Authorization: Bearer &lt;key&gt;</code>。密钥不对是 401。比较是按字节进行的。</p>
+  <p><code>/api/</code> 下面都要带密钥，请求头用 <code>X-Api-Key</code>，或 <code>Authorization: Bearer &lt;key&gt;</code>。密钥不对是 401。比较是按字节进行的。管理页 api key 每错一次，下一次校验等 5 秒，所有 IP 排同一个队；同一个 IP 累计 10 次就拉黑。客户端 secret 仍按来源 IP 累计：满 5 次暂停 10 分钟，累计 25 次拉黑。拉黑期间这个 IP 不能再登录。<code>punch server black list</code> 查看，<code>punch server black rm IP</code> 删除。</p>
   <table>
     <thead><tr><th>方法</th><th>路径</th><th>返回</th></tr></thead>
     <tbody>
@@ -349,9 +358,11 @@ pool:
       <tr><td><span class="tag del">DELETE</span></td><td><code>/api/mappings/:id</code></td><td>关掉监听，并通知在线客户端删掉这条。不存在是 404。</td></tr>
       <tr><td><span class="tag">GET</span></td><td><code>/api/events</code></td><td>最近 200 条，新的在前。字段是 <code>ts_ms</code>、<code>kind</code>、<code>client_name</code>、<code>map_id</code>、<code>message</code>。</td></tr>
       <tr><td><span class="tag post">POST</span></td><td><code>/api/key</code></td><td>正文 <code>{"api_key":"..."}</code>。至少 8 个字符，不能含引号、反斜杠或控制字符。成功只返回 <code>{"ok":true}</code>，响应里没有密钥。写入配置文件并立即替换内存中的密钥。</td></tr>
+      <tr><td><span class="tag">GET</span></td><td><code>/api/bans</code></td><td>被累计过密码错误的 IP：<code>fails</code>、<code>banned</code>、<code>delayed</code>、<code>cooldown_until_ms</code>。</td></tr>
+      <tr><td><span class="tag del">DELETE</span></td><td><code>/api/bans</code></td><td>正文 <code>{"ip":"1.2.3.4"}</code>。清掉这个 IP 的暂停、禁止和累计次数。没有记录是 404。</td></tr>
     </tbody>
   </table>
-  <p>事件 <code>kind</code> 有这些：<code>client_online</code>、<code>client_offline</code>、<code>bind_fail</code>、<code>listen_fail</code>、<code>target_error</code>。</p>
+  <p>事件 <code>kind</code> 有这些：<code>client_online</code>、<code>client_offline</code>、<code>bind_fail</code>、<code>listen_fail</code>、<code>target_error</code>、<code>ip_delayed</code>、<code>ip_banned</code>。</p>
 
   <h2 id="fail">失败上报</h2>
   <p>服务端把一条映射交给客户端时，客户端会先试拨目标，大约等 500 毫秒。连接被拒绝（对端没有 listen）时，消息以 <code>listen failed:</code> 开头，映射留在服务端，<code>last_error</code> 写成这句，事件类型是 <code>listen_fail</code>。其他拨号错误（域名失败、超时、网络不可达）记成 <code>target unreachable:</code>，事件类型是 <code>target_error</code>。</p>
@@ -360,7 +371,7 @@ pool:
 
   <h2 id="bench">压测</h2>
   <p>客户端上的 <code>--bench</code> 是一个专门用来把隧道打满的明文 HTTP，不经过管理页的 TLS。</p>
-  <pre><code>punch client --server 10.0.0.1:8024 --secret &lt;secret&gt; \
+  <pre><code>punch client --server 10.0.0.1:6100 -s &lt;secret&gt; \
   --bench 127.0.0.1:19090 --expose-bench 0.0.0.0:18080
 
 wrk -t4 -c256 -d30s http://10.0.0.1:18080/bench?size=1048576</code></pre>

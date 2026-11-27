@@ -16,8 +16,10 @@ use crate::bench;
 use crate::{debug, error, info, warn};
 use crate::config::TcpTune;
 use crate::ioframe::{read_assign, read_msg, write_msg};
-use crate::netutil::{classify_dial, connect_tuned, dial};
-use crate::proto::{encode_data_hello, CtrlMsg, DataHello, DATA_BOUND, DATA_IDLE, PROTO_VERSION};
+use crate::netutil::{self, classify_dial, connect_tuned, dial};
+use crate::proto::{
+    encode_data_hello, CtrlMsg, DataHello, DATA_BOUND, DATA_IDLE, DATA_REVERSE, PROTO_REVERSE,
+};
 use crate::relay::relay;
 use crate::util::lock;
 
@@ -50,6 +52,17 @@ impl std::fmt::Display for StopRetry {
 
 impl std::error::Error for StopRetry {}
 
+#[derive(Debug)]
+struct ConnectFailed(String);
+
+impl std::fmt::Display for ConnectFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "连接不上服务端: {}", self.0)
+    }
+}
+
+impl std::error::Error for ConnectFailed {}
+
 pub async fn run(opts: Options, mut shutdown: watch::Receiver<bool>) -> Result<()> {
     if let Some(addr) = opts.bench {
         let bound = bench::serve(addr, shutdown.clone()).await?;
@@ -64,21 +77,36 @@ pub async fn run(opts: Options, mut shutdown: watch::Receiver<bool>) -> Result<(
         match session(&opts, shutdown.clone()).await {
             Ok(()) => return Ok(()),
             Err(err) => {
-                if err.downcast_ref::<StopRetry>().is_some() {
-                    return Err(err);
+                if let Some(stop) = err.downcast_ref::<StopRetry>() {
+                    eprintln!("{stop}");
+                    return Ok(());
                 }
-                warn!("control disconnected, retrying: {err:#}");
+                let (wait, next) = retry_wait(&err, backoff);
+                backoff = next;
+                if err.downcast_ref::<ConnectFailed>().is_some() {
+                    warn!("连接不上服务端，10 秒后重试: {err:#}");
+                } else {
+                    warn!("control disconnected, retrying in {}s: {err:#}", wait.as_secs());
+                }
                 tokio::select! {
                     changed = shutdown.changed() => {
                         if changed.is_err() || *shutdown.borrow() {
                             return Ok(());
                         }
                     }
-                    _ = tokio::time::sleep(backoff) => {}
+                    _ = tokio::time::sleep(wait) => {}
                 }
-                backoff = (backoff * 2).min(Duration::from_secs(15));
             }
         }
+    }
+}
+
+fn retry_wait(err: &anyhow::Error, backoff: Duration) -> (Duration, Duration) {
+    if err.downcast_ref::<ConnectFailed>().is_some() {
+        (Duration::from_secs(10), backoff)
+    } else {
+        let next = (backoff * 2).min(Duration::from_secs(15));
+        (backoff, next)
     }
 }
 
@@ -87,11 +115,21 @@ struct KnownMap {
     target: String,
 }
 
+struct RevSlot {
+    stop: watch::Sender<bool>,
+    released: Arc<AtomicBool>,
+    closing: AtomicBool,
+    addr: SocketAddr,
+}
+
 struct Session {
     ctrl: mpsc::UnboundedSender<CtrlMsg>,
     hello: Mutex<Option<oneshot::Sender<Result<(), String>>>>,
     map_wait: Mutex<HashMap<u32, oneshot::Sender<CtrlMsg>>>,
     maps: Mutex<HashMap<u32, KnownMap>>,
+    rev_stop: Mutex<HashMap<u32, RevSlot>>,
+    rev_gate: tokio::sync::Mutex<()>,
+    closed: AtomicBool,
     client_id: AtomicU64,
     token: Mutex<[u8; 16]>,
     data_addr: Mutex<Option<SocketAddr>>,
@@ -116,13 +154,16 @@ impl Drop for CancelOnDrop {
 }
 
 async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<()> {
-    let sock = timeout(
+    let sock = match timeout(
         Duration::from_secs(10),
         connect_tuned(opts.server, &TcpTune::default()),
     )
     .await
-    .context("连接服务端超时")?
-    .context("连接服务端失败")?;
+    {
+        Ok(Ok(sock)) => sock,
+        Ok(Err(err)) => return Err(ConnectFailed(err.to_string()).into()),
+        Err(_) => return Err(ConnectFailed("超时".into()).into()),
+    };
     let (mut rd, mut wr) = sock.into_split();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -132,6 +173,9 @@ async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<
         hello: Mutex::new(None),
         map_wait: Mutex::new(HashMap::new()),
         maps: Mutex::new(HashMap::new()),
+        rev_stop: Mutex::new(HashMap::new()),
+        rev_gate: tokio::sync::Mutex::new(()),
+        closed: AtomicBool::new(false),
         client_id: AtomicU64::new(0),
         token: Mutex::new([0u8; 16]),
         data_addr: Mutex::new(None),
@@ -146,6 +190,7 @@ async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<
         server_ip: opts.server.ip(),
         next_req: AtomicU32::new(1),
     });
+    let _release = ReleaseReverse(session.clone());
 
     let mut writer_stop = cancel_rx.clone();
     tokio::spawn(async move {
@@ -183,7 +228,7 @@ async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<
     session
         .ctrl
         .send(CtrlMsg::Hello {
-            version: PROTO_VERSION,
+            version: PROTO_REVERSE,
             secret: opts.secret.clone(),
         })
         .map_err(|_| anyhow!("control writer closed"))?;
@@ -191,7 +236,13 @@ async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<
         .await
         .context("等待服务端握手超时")?
         .map_err(|_| anyhow!("handshake cancelled"))?
-        .map_err(|err| anyhow!(err))?;
+        .map_err(|err| {
+            if err.contains("已经有客户端在线") {
+                StopRetry(err).into()
+            } else {
+                anyhow!(err)
+            }
+        })?;
 
     let advertised = session.pool_idle.load(Ordering::Relaxed).max(1);
     let max = session.pool_max.load(Ordering::Relaxed).max(advertised);
@@ -340,6 +391,27 @@ fn handle_server(session: &Arc<Session>, msg: CtrlMsg) -> bool {
         }
         CtrlMsg::MapDel { map_id } => {
             lock(&session.maps).remove(&map_id);
+            if let Some(slot) = lock(&session.rev_stop).get(&map_id) {
+                slot.closing.store(true, Ordering::Relaxed);
+                let _ = slot.stop.send(true);
+            }
+        }
+        CtrlMsg::RevListen {
+            map_id,
+            bind_ip,
+            bind_port,
+            server_port,
+        } => {
+            let session = session.clone();
+            tokio::spawn(async move {
+                let (status, message) =
+                    start_reverse(&session, map_id, &bind_ip, bind_port, server_port).await;
+                let _ = session.ctrl.send(CtrlMsg::RevListenAck {
+                    map_id,
+                    status,
+                    message,
+                });
+            });
         }
         CtrlMsg::MapOpen {
             map_id,
@@ -643,6 +715,142 @@ async fn delete_map(session: &Session, id: u32) -> std::result::Result<String, S
     Err("服务端返回了意外的结果".into())
 }
 
+struct ReleaseReverse(Arc<Session>);
+
+impl Drop for ReleaseReverse {
+    fn drop(&mut self) {
+        self.0.closed.store(true, Ordering::Release);
+        for (_, slot) in lock(&self.0.rev_stop).drain() {
+            let _ = slot.stop.send(true);
+        }
+    }
+}
+
+async fn wait_released(flag: &AtomicBool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while !flag.load(Ordering::Acquire) {
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn start_reverse(
+    session: &Arc<Session>,
+    map_id: u32,
+    bind_ip: &str,
+    bind_port: u16,
+    server_port: u16,
+) -> (u8, String) {
+    let _gate = session.rev_gate.lock().await;
+    let Ok(ip) = bind_ip.parse::<IpAddr>() else {
+        return (1, format!("listen failed: bind ip 无效: {bind_ip}"));
+    };
+    let addr = SocketAddr::new(ip, bind_port);
+    let previous = {
+        let slots = lock(&session.rev_stop);
+        slots.get(&map_id).map(|slot| {
+            (
+                slot.addr,
+                slot.closing.load(Ordering::Relaxed),
+                slot.released.clone(),
+                slot.stop.clone(),
+            )
+        })
+    };
+    if let Some((listening, closing, released, stop)) = previous {
+        if listening == addr && !closing && !session.closed.load(Ordering::Acquire) {
+            return (0, String::new());
+        }
+        let _ = stop.send(true);
+        wait_released(&released).await;
+        lock(&session.rev_stop).remove(&map_id);
+    }
+    if session.closed.load(Ordering::Acquire) {
+        return (1, "listen failed: 连接已断开".into());
+    }
+    let listener = match netutil::bind_tcp(addr, &session.tune) {
+        Ok(bound) => bound,
+        Err(err) => return (1, format!("listen failed: {err}")),
+    };
+    if session.closed.load(Ordering::Acquire) {
+        drop(listener);
+        return (1, "listen failed: 连接已断开".into());
+    }
+    let (stop_tx, mut stop_rx) = watch::channel(false);
+    let released = Arc::new(AtomicBool::new(false));
+    lock(&session.rev_stop).insert(
+        map_id,
+        RevSlot {
+            stop: stop_tx,
+            released: released.clone(),
+            closing: AtomicBool::new(false),
+            addr,
+        },
+    );
+    if session.closed.load(Ordering::Acquire) {
+        if let Some(slot) = lock(&session.rev_stop).remove(&map_id) {
+            let _ = slot.stop.send(true);
+        }
+        drop(listener);
+        return (1, "listen failed: 连接已断开".into());
+    }
+    lock(&session.maps).insert(
+        map_id,
+        KnownMap {
+            bind: format!("{bind_ip}:{bind_port}"),
+            target: format!("127.0.0.1:{server_port}"),
+        },
+    );
+    let session = session.clone();
+    tokio::spawn(async move {
+        loop {
+            if *stop_rx.borrow() {
+                break;
+            }
+            tokio::select! {
+                changed = stop_rx.changed() => {
+                    if changed.is_err() || *stop_rx.borrow() {
+                        break;
+                    }
+                }
+                acc = listener.accept() => {
+                    let Ok((sock, _)) = acc else { break };
+                    let session = session.clone();
+                    tokio::spawn(async move {
+                        if let Err(message) = bridge_reverse(&session, map_id, sock).await {
+                            warn!("reverse map {map_id} {message}");
+                            let _ = session.ctrl.send(CtrlMsg::ListenFail { map_id, message });
+                        }
+                    });
+                }
+            }
+        }
+        drop(listener);
+        released.store(true, Ordering::Release);
+    });
+    (0, String::new())
+}
+
+async fn bridge_reverse(session: &Session, map_id: u32, local: TcpStream) -> Result<(), String> {
+    let addr = lock(&session.data_addr).ok_or_else(|| "data channel unknown".to_string())?;
+    let mut data = connect_tuned(addr, &session.tune)
+        .await
+        .map_err(|err| format!("target unreachable: data channel: {err}"))?;
+    let hello = DataHello {
+        kind: DATA_REVERSE,
+        client_id: session.client_id.load(Ordering::Relaxed),
+        token: *lock(&session.token),
+        stream_id: map_id,
+    };
+    data.write_all(&encode_data_hello(&hello))
+        .await
+        .map_err(|err| format!("target unreachable: {err}"))?;
+    let _ = relay(local, data, session.tune.pipe_size).await;
+    Ok(())
+}
+
 async fn probe(host: &str, port: u16) -> (u8, String) {
     match timeout(Duration::from_millis(500), TcpStream::connect((host, port))).await {
         Ok(Ok(sock)) => {
@@ -806,6 +1014,23 @@ async fn connect_idle(session: &Session, cancel: &mut watch::Receiver<bool>) -> 
                 Err(_) => IdleOutcome::Failed,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{retry_wait, ConnectFailed};
+    use std::time::Duration;
+
+    #[test]
+    fn connect_failure_retries_after_ten_seconds() {
+        let err = anyhow::Error::from(ConnectFailed("超时".into()));
+        let (wait, next) = retry_wait(&err, Duration::from_secs(1));
+        assert_eq!(wait, Duration::from_secs(10));
+        assert_eq!(next, Duration::from_secs(1));
+        let (wait, next) = retry_wait(&anyhow::anyhow!("control closed"), Duration::from_secs(4));
+        assert_eq!(wait, Duration::from_secs(4));
+        assert_eq!(next, Duration::from_secs(8));
     }
 }
 

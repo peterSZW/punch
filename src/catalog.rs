@@ -24,6 +24,9 @@ pub struct SavedMap {
     pub bind_port: u16,
     pub target_host: String,
     pub target_port: u16,
+    /// 客户端监听 bind，流量转到服务端的 127.0.0.1:target_port。
+    #[serde(default)]
+    pub reverse: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -97,4 +100,67 @@ pub fn valid_secret(secret: &str) -> Result<()> {
 
 pub fn new_secret() -> String {
     random_hex(24)
+}
+
+pub fn validate_backup(clients: &[ClientRecord], maps: &[SavedMap]) -> Result<()> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut secrets = std::collections::BTreeSet::new();
+    for client in clients {
+        if !valid_name(&client.name) {
+            bail!("客户端名字无效: {}", client.name);
+        }
+        valid_secret(&client.secret)?;
+        if !names.insert(client.name.clone()) {
+            bail!("客户端名字重复: {}", client.name);
+        }
+        if !secrets.insert(client.secret.clone()) {
+            bail!("secret 重复");
+        }
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut forward = std::collections::BTreeSet::new();
+    let mut reverse = std::collections::BTreeSet::new();
+    for map in maps {
+        if map.id == 0 || !ids.insert(map.id) {
+            bail!("映射 id 无效或重复: {}", map.id);
+        }
+        if !names.contains(&map.client_name) {
+            bail!("映射 {} 的客户端不存在: {}", map.id, map.client_name);
+        }
+        if map.bind_ip.parse::<std::net::IpAddr>().is_err() {
+            bail!("映射 {} 的监听地址无效", map.id);
+        }
+        if map.bind_port == 0 || map.target_port == 0 {
+            bail!("映射 {} 的端口不能为 0", map.id);
+        }
+        if map.reverse {
+            if map.target_host != "127.0.0.1" {
+                bail!("反向映射 {} 的目标只能是 127.0.0.1", map.id);
+            }
+            if !reverse.insert((map.client_name.clone(), map.bind_ip.clone(), map.bind_port)) {
+                bail!("客户端 {} 的 {}:{} 被两条反向映射占用", map.client_name, map.bind_ip, map.bind_port);
+            }
+        } else {
+            if map.target_host.is_empty() || map.target_host.len() > 255 {
+                bail!("映射 {} 的目标无效", map.id);
+            }
+            if !forward.insert((map.bind_ip.clone(), map.bind_port)) {
+                bail!("服务端 {}:{} 被两条映射占用", map.bind_ip, map.bind_port);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_catalog_without_reverse_still_loads() {
+        let text = r#"{"clients":[{"name":"edge","secret":"secret-0123456789","allow_maps":false}],"maps":[{"id":1,"client_name":"edge","bind_ip":"0.0.0.0","bind_port":8080,"target_host":"10.0.0.8","target_port":80}]}"#;
+        let body: FileBody = serde_json::from_str(text).unwrap();
+        assert!(!body.maps[0].reverse);
+        validate_backup(&body.clients, &body.maps).unwrap();
+    }
 }

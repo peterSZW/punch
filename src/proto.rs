@@ -1,6 +1,8 @@
 //! 控制通道的小端二进制帧。数据面在握手之后不再走这个编码。
 
 pub const PROTO_VERSION: u8 = 2;
+/// 客户端 hello 带这个版本时，服务端才会让它在本地监听并反向连到服务端的 127.0.0.1。
+pub const PROTO_REVERSE: u8 = 3;
 pub const DATA_MAGIC: u32 = 0x504E_4348;
 pub const DATA_HELLO_LEN: usize = 34;
 
@@ -25,9 +27,13 @@ const MAP_DEL_REQ: u8 = 18;
 const MAP_DEL_RESULT: u8 = 19;
 const SNAPSHOT: u8 = 20;
 const ALLOW: u8 = 21;
+const REV_LISTEN: u8 = 22;
+const REV_LISTEN_ACK: u8 = 23;
 
 pub const DATA_IDLE: u8 = 0;
 pub const DATA_BOUND: u8 = 1;
+/// 客户端已经在本地接受了连接，这条数据通道要由服务端拨 127.0.0.1。
+pub const DATA_REVERSE: u8 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CtrlMsg {
@@ -44,7 +50,8 @@ pub enum CtrlMsg {
         name: String,
         allow_maps: bool,
     },
-    /// 这把 secret 已经有别的机器连上，或者管理员换了 secret。收到后不要重连。
+    /// 管理员换了 secret、删除了客户端，或备份换了 secret。收到后退出进程，不要重连。
+    /// 同一把 secret 再登录时走 HelloErr，不踢已经在线的这一台。
     Superseded {
         message: String,
     },
@@ -108,6 +115,18 @@ pub enum CtrlMsg {
         req_id: u32,
         map_id: u32,
         ok: bool,
+        message: String,
+    },
+    /// 客户端监听 bind，把进来的连接转到服务端 127.0.0.1:server_port。
+    RevListen {
+        map_id: u32,
+        bind_ip: String,
+        bind_port: u16,
+        server_port: u16,
+    },
+    RevListenAck {
+        map_id: u32,
+        status: u8,
         message: String,
     },
     /// 服务端把这个客户端的映射全部推送完。
@@ -248,6 +267,26 @@ impl CtrlMsg {
                 body.extend_from_slice(&req_id.to_le_bytes());
                 body.extend_from_slice(&map_id.to_le_bytes());
             }
+            CtrlMsg::RevListen {
+                map_id,
+                bind_ip,
+                bind_port,
+                server_port,
+            } => {
+                body.extend_from_slice(&map_id.to_le_bytes());
+                put_str(&mut body, bind_ip);
+                body.extend_from_slice(&bind_port.to_le_bytes());
+                body.extend_from_slice(&server_port.to_le_bytes());
+            }
+            CtrlMsg::RevListenAck {
+                map_id,
+                status,
+                message,
+            } => {
+                body.extend_from_slice(&map_id.to_le_bytes());
+                body.push(*status);
+                put_str(&mut body, message);
+            }
             CtrlMsg::Snapshot => {}
             CtrlMsg::Allow { allow } => body.push(u8::from(*allow)),
             CtrlMsg::ListenFail { map_id, message } => {
@@ -364,6 +403,17 @@ impl CtrlMsg {
                 ok: r.u8()? == 1,
                 message: r.str()?,
             },
+            REV_LISTEN => CtrlMsg::RevListen {
+                map_id: r.u32()?,
+                bind_ip: r.str()?,
+                bind_port: r.u16()?,
+                server_port: r.u16()?,
+            },
+            REV_LISTEN_ACK => CtrlMsg::RevListenAck {
+                map_id: r.u32()?,
+                status: r.u8()?,
+                message: r.str()?,
+            },
             SNAPSHOT => CtrlMsg::Snapshot,
             ALLOW => CtrlMsg::Allow { allow: r.u8()? == 1 },
             LISTEN_FAIL => CtrlMsg::ListenFail {
@@ -406,6 +456,8 @@ impl CtrlMsg {
             CtrlMsg::MapUpdateResult { .. } => MAP_UPDATE_RESULT,
             CtrlMsg::MapDelReq { .. } => MAP_DEL_REQ,
             CtrlMsg::MapDelResult { .. } => MAP_DEL_RESULT,
+            CtrlMsg::RevListen { .. } => REV_LISTEN,
+            CtrlMsg::RevListenAck { .. } => REV_LISTEN_ACK,
             CtrlMsg::Snapshot => SNAPSHOT,
             CtrlMsg::Allow { .. } => ALLOW,
             CtrlMsg::Superseded { .. } => SUPERSEDED,
@@ -651,6 +703,17 @@ mod tests {
             },
             CtrlMsg::Snapshot,
             CtrlMsg::Allow { allow: false },
+            CtrlMsg::RevListen {
+                map_id: 8,
+                bind_ip: "127.0.0.1".into(),
+                bind_port: 18080,
+                server_port: 8080,
+            },
+            CtrlMsg::RevListenAck {
+                map_id: 8,
+                status: 0,
+                message: String::new(),
+            },
             CtrlMsg::SyncDone,
         ];
         for msg in samples {

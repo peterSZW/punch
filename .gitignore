@@ -2,6 +2,7 @@
 /target-windows
 /punch-server.yaml
 /punch-clients.json
+/punch-guard.json
 *.client.addr
 /certs/
 /deploy.local.env

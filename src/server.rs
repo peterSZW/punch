@@ -16,7 +16,7 @@ use crate::cert;
 use crate::config::ServerConfig;
 use crate::ioframe::{read_data_hello, read_msg, write_msg};
 use crate::netutil::{self, tune_tokio};
-use crate::proto::{encode_assign, CtrlMsg, DATA_BOUND, DATA_IDLE};
+use crate::proto::{encode_assign, CtrlMsg, DATA_BOUND, DATA_IDLE, DATA_REVERSE};
 use crate::relay::relay;
 use crate::state::{App, Client, Event, MapAck, MapState, OpenReq};
 use crate::util::{self, lock, token_eq};
@@ -47,6 +47,7 @@ pub fn bind(cfg: ServerConfig) -> Result<BoundServer> {
     let web = web_l.local_addr()?;
     let tls = cert::load_server_config(std::path::Path::new(&cfg.web.cert), std::path::Path::new(&cfg.web.key))?;
     let catalog_path = catalog::path_for(&cfg.config_path);
+    let guard = crate::guard::IpGuard::load(crate::guard::path_for(&cfg.config_path))?;
     let (records, saved_maps) = catalog::load(&catalog_path)?;
     let app = Arc::new(App {
         api_key: Mutex::new(cfg.api_key),
@@ -67,6 +68,8 @@ pub fn bind(cfg: ServerConfig) -> Result<BoundServer> {
         next_map: std::sync::atomic::AtomicU32::new(1),
         next_stream: std::sync::atomic::AtomicU32::new(1),
         events: Default::default(),
+        guard: Mutex::new(guard),
+        admin_login: tokio::sync::Mutex::new(0),
         bytes_in: Default::default(),
         bytes_out: Default::default(),
         active: Default::default(),
@@ -204,7 +207,49 @@ async fn handle_data(app: Arc<App>, mut sock: TcpStream) {
         if let Some(tx) = lock(&client.pending_streams).remove(&hello.stream_id) {
             let _ = tx.send(Ok(sock));
         }
+    } else if hello.kind == DATA_REVERSE {
+        drive_reverse(app, &client, hello.stream_id, sock).await;
     }
+}
+
+async fn drive_reverse(app: Arc<App>, client: &Client, map_id: u32, tunnel: TcpStream) {
+    let Some(map) = app.get_map(map_id) else {
+        return;
+    };
+    if !map.reverse.load(Ordering::Relaxed) || map.client_name != client.name {
+        return;
+    }
+    let port = map.target_port.load(Ordering::Relaxed);
+    map.accepts.fetch_add(1, Ordering::Relaxed);
+    map.active.fetch_add(1, Ordering::Relaxed);
+    app.active.fetch_add(1, Ordering::Relaxed);
+    let _guard = ActiveGuard {
+        map: map.clone(),
+        app: app.clone(),
+    };
+    let dial = timeout(
+        Duration::from_secs(10),
+        TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))),
+    )
+    .await;
+    let local = match dial {
+        Ok(Ok(sock)) => sock,
+        Ok(Err(err)) => {
+            app.note_map_error(&map, &format!("listen failed: {err}"));
+            return;
+        }
+        Err(_) => {
+            app.note_map_error(&map, &format!("target unreachable: dial 127.0.0.1:{port} timed out"));
+            return;
+        }
+    };
+    tune_tokio(&local, &app.tcp);
+    tune_tokio(&tunnel, &app.tcp);
+    let end = relay(tunnel, local, app.pipe_size).await;
+    map.bytes_in.fetch_add(end.a_to_b, Ordering::Relaxed);
+    map.bytes_out.fetch_add(end.b_to_a, Ordering::Relaxed);
+    app.bytes_in.fetch_add(end.a_to_b, Ordering::Relaxed);
+    app.bytes_out.fetch_add(end.b_to_a, Ordering::Relaxed);
 }
 
 async fn handle_control(app: Arc<App>, sock: TcpStream, peer: SocketAddr) -> std::io::Result<()> {
@@ -224,7 +269,21 @@ async fn handle_control(app: Arc<App>, sock: TcpStream, peer: SocketAddr) -> std
         _ => return Ok(()),
     };
     let (version, secret) = hello;
-    if version != crate::proto::PROTO_VERSION {
+    let peer_ip = crate::guard::canonical(peer.ip());
+    if let verdict @ crate::guard::Verdict::Delayed { .. }
+    | verdict @ crate::guard::Verdict::Banned { .. } = app.ip_gate(peer_ip)
+    {
+        let _ = write_msg(
+            &mut wr,
+            &CtrlMsg::HelloErr {
+                message: verdict.message(),
+            },
+        )
+        .await;
+        warn!("rejected client, ip limited peer={peer}");
+        return Ok(());
+    }
+    if version != crate::proto::PROTO_VERSION && version != crate::proto::PROTO_REVERSE {
         let _ = write_msg(
             &mut wr,
             &CtrlMsg::HelloErr {
@@ -235,13 +294,12 @@ async fn handle_control(app: Arc<App>, sock: TcpStream, peer: SocketAddr) -> std
         return Ok(());
     }
     let Some(record) = app.find_secret(&secret) else {
-        let _ = write_msg(
-            &mut wr,
-            &CtrlMsg::HelloErr {
-                message: "unknown secret".into(),
-            },
-        )
-        .await;
+        let verdict = app.record_bad_password(peer_ip);
+        let message = match &verdict {
+            crate::guard::Verdict::Open { .. } => "unknown secret".to_string(),
+            other => other.message(),
+        };
+        let _ = write_msg(&mut wr, &CtrlMsg::HelloErr { message }).await;
         warn!("rejected client, unknown secret peer={peer}");
         return Ok(());
     };
@@ -255,6 +313,7 @@ async fn handle_control(app: Arc<App>, sock: TcpStream, peer: SocketAddr) -> std
         addr: peer.to_string(),
         connected_ms: util::now_ms(),
         token: util::random_token(),
+        proto: version,
         allow_maps: std::sync::atomic::AtomicBool::new(record.allow_maps),
         ctrl: tx,
         idle: Default::default(),
@@ -262,7 +321,17 @@ async fn handle_control(app: Arc<App>, sock: TcpStream, peer: SocketAddr) -> std
         pending_acks: Default::default(),
         cancel: cancel_tx,
     });
-    app.insert_client(client.clone());
+    if !app.insert_client(client.clone()) {
+        let _ = write_msg(
+            &mut wr,
+            &CtrlMsg::HelloErr {
+                message: "这把 secret 已经有客户端在线，本进程退出".into(),
+            },
+        )
+        .await;
+        info!("rejected duplicate client name={name} peer={peer}");
+        return Ok(());
+    }
     app.push_event(Event {
         ts_ms: util::now_ms(),
         kind: "client_online".into(),
@@ -360,7 +429,14 @@ fn replay_maps(app: &App, client: &Client) {
         .cloned()
         .collect();
     for map in maps {
-        let _ = client.ctrl.send(map_open_msg(&map));
+        if map.reverse.load(Ordering::Relaxed) && client.proto < crate::proto::PROTO_REVERSE {
+            warn!(
+                "skip reverse map {} for client {}: protocol {}",
+                map.id, client.name, client.proto
+            );
+            continue;
+        }
+        let _ = client.ctrl.send(map_msg(&map));
     }
     let _ = client.ctrl.send(CtrlMsg::Snapshot);
 }
@@ -376,6 +452,7 @@ fn restore_maps(app: &Arc<App>, saved: Vec<catalog::SavedMap>) -> Result<()> {
             target_port: map.target_port,
             fixed_id: Some(id),
             persist: false,
+            reverse: map.reverse,
         };
         if let Err(err) = app.open_map(req) {
             warn!("restore map {id} failed: {err}");
@@ -414,7 +491,20 @@ fn apply_client_add(
         target_port,
         fixed_id: None,
         persist: true,
+        reverse: false,
     })
+}
+
+fn map_msg(map: &MapState) -> CtrlMsg {
+    if map.reverse.load(Ordering::Relaxed) {
+        return CtrlMsg::RevListen {
+            map_id: map.id,
+            bind_ip: lock(&map.bind_ip).clone(),
+            bind_port: map.bind_port.load(Ordering::Relaxed),
+            server_port: map.target_port.load(Ordering::Relaxed),
+        };
+    }
+    map_open_msg(map)
 }
 
 fn map_open_msg(map: &MapState) -> CtrlMsg {
@@ -541,6 +631,11 @@ fn dispatch_control(app: &Arc<App>, client: &Client, msg: CtrlMsg) -> bool {
             map_id,
             status,
             message,
+        }
+        | CtrlMsg::RevListenAck {
+            map_id,
+            status,
+            message,
         } => {
             if let Some(map) = app.get_map(map_id) {
                 if status == 0 {
@@ -582,6 +677,9 @@ impl App {
         if self.find_record(&req.client_name).is_none() {
             return Err("客户端不存在".into());
         }
+        if req.reverse {
+            return self.open_reverse(req);
+        }
         if req.target_host.is_empty() || req.target_port == 0 {
             return Err("target 无效".into());
         }
@@ -618,6 +716,7 @@ impl App {
             bind_port: std::sync::atomic::AtomicU16::new(actual.port()),
             target_host: std::sync::Mutex::new(req.target_host),
             target_port: std::sync::atomic::AtomicU16::new(req.target_port),
+            reverse: std::sync::atomic::AtomicBool::new(false),
             stop: std::sync::Mutex::new(stop),
             active: Default::default(),
             bytes_in: Default::default(),
@@ -663,12 +762,15 @@ impl App {
         if target_host.len() > 255 {
             return Err("target 主机名过长".into());
         }
-        let ip: IpAddr = bind_ip
-            .parse()
-            .map_err(|_| format!("bind ip 无效: {bind_ip}"))?;
         let Some(map) = self.get_map(id) else {
             return Err("mapping 不存在".into());
         };
+        if map.reverse.load(Ordering::Relaxed) {
+            return self.update_reverse(map, bind_ip, bind_port, target_host, target_port);
+        }
+        let ip: IpAddr = bind_ip
+            .parse()
+            .map_err(|_| format!("bind ip 无效: {bind_ip}"))?;
         let same_bind = lock(&map.bind_ip).as_str() == bind_ip
             && map.bind_port.load(Ordering::Relaxed) == bind_port
             && bind_port != 0;
@@ -740,9 +842,12 @@ impl App {
         let Some(client) = self.client_by_name(&map.client_name) else {
             return Err("client offline".into());
         };
+        if map.reverse.load(Ordering::Relaxed) && client.proto < crate::proto::PROTO_REVERSE {
+            return Err("客户端版本不支持反向监听，请更新客户端".into());
+        }
         let (tx, rx) = oneshot::channel();
         lock(&client.pending_acks).insert(map.id, tx);
-        if client.ctrl.send(map_open_msg(map)).is_err() {
+        if client.ctrl.send(map_msg(map)).is_err() {
             lock(&client.pending_acks).remove(&map.id);
             return Err("client disconnected".into());
         }
@@ -753,6 +858,172 @@ impl App {
                 Err("client ack timeout".into())
             }
         }
+    }
+
+    fn open_reverse(self: &Arc<Self>, req: OpenReq) -> Result<Arc<MapState>, String> {
+        if req.bind_port == 0 || req.target_port == 0 {
+            return Err("反向映射要写客户端端口和服务端端口".into());
+        }
+        let _: IpAddr = req
+            .bind_ip
+            .parse()
+            .map_err(|_| format!("bind ip 无效: {}", req.bind_ip))?;
+        if self.reverse_taken(&req.client_name, &req.bind_ip, req.bind_port, None) {
+            return Err(format!(
+                "客户端 {} 的 {}:{} 已经被反向映射占用",
+                req.client_name, req.bind_ip, req.bind_port
+            ));
+        }
+        let id = alloc_map_id(self, req.fixed_id);
+        let (stop, _stop_rx) = watch::channel(false);
+        let map = Arc::new(MapState {
+            id,
+            client_name: req.client_name,
+            bind_ip: std::sync::Mutex::new(req.bind_ip),
+            bind_port: std::sync::atomic::AtomicU16::new(req.bind_port),
+            target_host: std::sync::Mutex::new("127.0.0.1".into()),
+            target_port: std::sync::atomic::AtomicU16::new(req.target_port),
+            reverse: std::sync::atomic::AtomicBool::new(true),
+            stop: std::sync::Mutex::new(stop),
+            active: Default::default(),
+            bytes_in: Default::default(),
+            bytes_out: Default::default(),
+            accepts: Default::default(),
+            fail_count: Default::default(),
+            last_error: std::sync::Mutex::new(String::new()),
+            last_error_ms: Default::default(),
+            last_event_ms: Default::default(),
+        });
+        lock(&self.maps).insert(id, map.clone());
+        if req.persist {
+            if let Err(err) = self.save_catalog() {
+                warn!("save catalog: {err}");
+            }
+        }
+        info!(
+            "reverse map id={} client={} listen={} server=127.0.0.1:{}",
+            map.id,
+            map.client_name,
+            map.bind_text(),
+            map.target_port.load(Ordering::Relaxed)
+        );
+        Ok(map)
+    }
+
+    fn update_reverse(
+        self: &Arc<Self>,
+        map: Arc<MapState>,
+        bind_ip: String,
+        bind_port: u16,
+        target_host: String,
+        target_port: u16,
+    ) -> Result<Arc<MapState>, String> {
+        if target_host != "127.0.0.1" {
+            return Err("反向映射的目标只能是 127.0.0.1".into());
+        }
+        if bind_port == 0 || target_port == 0 {
+            return Err("端口不能为 0".into());
+        }
+        let _: IpAddr = bind_ip
+            .parse()
+            .map_err(|_| format!("bind ip 无效: {bind_ip}"))?;
+        if self.reverse_taken(&map.client_name, &bind_ip, bind_port, Some(map.id)) {
+            return Err(format!(
+                "客户端 {} 的 {bind_ip}:{bind_port} 已经被反向映射占用",
+                map.client_name
+            ));
+        }
+        *lock(&map.bind_ip) = bind_ip;
+        map.bind_port.store(bind_port, Ordering::Relaxed);
+        *lock(&map.target_host) = "127.0.0.1".into();
+        map.target_port.store(target_port, Ordering::Relaxed);
+        self.clear_map_error(&map);
+        if let Err(err) = self.save_catalog() {
+            warn!("save catalog: {err}");
+        }
+        Ok(map)
+    }
+
+    fn reverse_taken(&self, client: &str, ip: &str, port: u16, except: Option<u32>) -> bool {
+        lock(&self.maps).values().any(|m| {
+            m.reverse.load(Ordering::Relaxed)
+                && m.client_name == client
+                && except != Some(m.id)
+                && lock(&m.bind_ip).as_str() == ip
+                && m.bind_port.load(Ordering::Relaxed) == port
+        })
+    }
+
+    pub fn replace_catalog(
+        self: &Arc<Self>,
+        clients: Vec<catalog::ClientRecord>,
+        maps: Vec<catalog::SavedMap>,
+    ) -> Result<(), String> {
+        catalog::validate_backup(&clients, &maps).map_err(|err| err.to_string())?;
+        let ids: Vec<u32> = lock(&self.maps).keys().copied().collect();
+        for id in ids {
+            let _ = self.close_map(id, true);
+        }
+        let previous = lock(&self.records).clone();
+        *lock(&self.records) = clients.clone();
+        for old in &previous {
+            let kick = match clients.iter().find(|c| c.name == old.name) {
+                None => true,
+                Some(now) => now.secret != old.secret,
+            };
+            if kick {
+                if let Some(client) = self.client_by_name(&old.name) {
+                    let _ = client.ctrl.send(CtrlMsg::Superseded {
+                        message: "管理员更换了配置，请用新的 secret 重新登录".into(),
+                    });
+                }
+            }
+        }
+        for rec in &clients {
+            if let Some(client) = self.client_by_name(&rec.name) {
+                client
+                    .allow_maps
+                    .store(rec.allow_maps, Ordering::Relaxed);
+                let _ = client.ctrl.send(CtrlMsg::Allow {
+                    allow: rec.allow_maps,
+                });
+            }
+        }
+        let mut errors = Vec::new();
+        for map in maps {
+            let id = map.id;
+            let req = OpenReq {
+                client_name: map.client_name,
+                bind_ip: map.bind_ip,
+                bind_port: map.bind_port,
+                target_host: map.target_host,
+                target_port: map.target_port,
+                fixed_id: Some(id),
+                persist: false,
+                reverse: map.reverse,
+            };
+            if let Err(err) = self.open_map(req) {
+                errors.push(format!("map {id}: {err}"));
+            }
+        }
+        self.save_catalog()?;
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\n"))
+        }
+    }
+}
+
+fn alloc_map_id(app: &App, fixed: Option<u32>) -> u32 {
+    if let Some(id) = fixed {
+        let next = app.next_map.load(Ordering::Relaxed);
+        if id.saturating_add(1) > next {
+            app.next_map.store(id.saturating_add(1), Ordering::Relaxed);
+        }
+        id
+    } else {
+        app.next_map.fetch_add(1, Ordering::Relaxed)
     }
 }
 

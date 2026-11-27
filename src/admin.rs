@@ -8,10 +8,12 @@
 //! 路径里的 `:id` 用 `req.param("id")` 读取。
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -46,9 +48,10 @@ pub async fn serve(
                 }
             }
             acc = listener.accept() => {
-                let Ok((sock, _)) = acc else {
+                let Ok((sock, peer)) = acc else {
                     continue;
                 };
+                let peer_ip = crate::guard::canonical(peer.ip());
                 let tls = tls.clone();
                 let app = app.clone();
                 let handle = tokio::runtime::Handle::current();
@@ -72,14 +75,14 @@ pub async fn serve(
                             return;
                         }
                     };
-                    blocking_http(&mut stream, app);
+                    blocking_http(&mut stream, app, peer_ip);
                 });
             }
         }
     }
 }
 
-fn blocking_http(sock: &mut crate::cert::SslStream, app: Arc<App>) {
+fn blocking_http(sock: &mut crate::cert::SslStream, app: Arc<App>, peer: IpAddr) {
     let mut conn = HttpConn::new(sock);
     loop {
         let raw = match conn.next_request_blocking(1024 * 1024) {
@@ -91,7 +94,7 @@ fn blocking_http(sock: &mut crate::cert::SslStream, app: Arc<App>) {
             }
         };
         let keep = raw.keep_alive;
-        let req = Request::from_raw(raw);
+        let req = Request::from_raw(raw, peer);
         let resp = run::drive(app.clone(), req);
         let bytes = resp.to_bytes(keep);
         if let Err(err) = conn.write_all_blocking(&bytes) {
@@ -125,17 +128,19 @@ pub struct Request {
     pub query: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub peer: IpAddr,
     params: Vec<(&'static str, String)>,
 }
 
 impl Request {
-    fn from_raw(raw: RawRequest) -> Self {
+    fn from_raw(raw: RawRequest, peer: IpAddr) -> Self {
         Self {
             method: raw.method,
             path: raw.path,
             query: raw.query,
             headers: raw.headers,
             body: raw.body,
+            peer,
             params: Vec::new(),
         }
     }
@@ -251,8 +256,10 @@ fn reason(status: u16) -> &'static str {
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        429 => "Too Many Requests",
         _ => "Error",
     }
 }
@@ -347,7 +354,9 @@ impl Route {
 }
 
 fn index_page(app: &App) -> Response {
-    let html = INDEX_HTML.replace("__PUNCH_PORT__", &app.control_addr.port().to_string());
+    let html = INDEX_HTML
+        .replace("__PUNCH_PORT__", &app.control_addr.port().to_string())
+        .replace("__PUNCH_BUILT__", env!("PUNCH_BUILD_TIME"));
     Response::html_bytes(html.into_bytes())
 }
 
@@ -378,6 +387,10 @@ fn routes() -> Vec<Route> {
         Route::put("/api/mappings/:id", update_mapping),
         Route::delete("/api/mappings/:id", delete_mapping),
         Route::get("/api/events", events),
+        Route::get("/api/bans", bans),
+        Route::delete("/api/bans", clear_ban),
+        Route::get("/api/backup", download_backup),
+        Route::post("/api/backup", upload_backup),
         Route::post("/api/key", set_api_key),
     ]
 }
@@ -401,8 +414,10 @@ pub async fn dispatch(app: Arc<App>, mut req: Request) -> Response {
     if let Some(name) = req.path.strip_prefix("/dl/") {
         return dist_download(name);
     }
-    if req.path.starts_with("/api/") && !authorized(&app, &req) {
-        return Response::err(401, "invalid api key");
+    if req.path.starts_with("/api/") {
+        if let Err(resp) = authorize(&app, &req).await {
+            return resp;
+        }
     }
     for route in routes() {
         if route.method != req.method {
@@ -416,7 +431,38 @@ pub async fn dispatch(app: Arc<App>, mut req: Request) -> Response {
     Response::err(404, "not found")
 }
 
-fn authorized(app: &App, req: &Request) -> bool {
+enum Credential {
+    Absent,
+    Value(String),
+}
+
+async fn authorize(app: &Arc<App>, req: &Request) -> Result<(), Response> {
+    if let Some(resp) = limited(app, req.peer) {
+        return Err(resp);
+    }
+    let Credential::Value(presented) = presented_key(req) else {
+        return Err(Response::err(401, "invalid api key"));
+    };
+    let mut next = app.admin_login.lock().await;
+    let now = util::now_ms();
+    if *next > now {
+        tokio::time::sleep(Duration::from_millis(*next - now)).await;
+    }
+    if let Some(resp) = limited(app, req.peer) {
+        return Err(resp);
+    }
+    if util::keys_equal(&presented, &app.api_key()) {
+        return Ok(());
+    }
+    *next = util::now_ms().saturating_add(crate::guard::ADMIN_DELAY_MS);
+    let verdict = app.record_admin_fail(req.peer);
+    Err(match verdict {
+        crate::guard::Verdict::Banned { .. } => limit_response(&verdict),
+        _ => Response::err(401, "invalid api key"),
+    })
+}
+
+fn presented_key(req: &Request) -> Credential {
     let presented = if let Some(value) = req.header("x-api-key") {
         value.trim().to_string()
     } else if let Some(value) = req.header("authorization") {
@@ -426,12 +472,98 @@ fn authorized(app: &App, req: &Request) -> bool {
         } else if let Some(rest) = value.strip_prefix("bearer ") {
             rest.trim().to_string()
         } else {
-            return false;
+            return Credential::Absent;
         }
     } else {
-        return false;
+        return Credential::Absent;
     };
-    util::keys_equal(&presented, &app.api_key())
+    Credential::Value(presented)
+}
+
+fn limited(app: &App, ip: IpAddr) -> Option<Response> {
+    match app.ip_gate(ip) {
+        crate::guard::Verdict::Open { .. } => None,
+        other => Some(limit_response(&other)),
+    }
+}
+
+fn limit_response(verdict: &crate::guard::Verdict) -> Response {
+    match verdict {
+        crate::guard::Verdict::Banned { .. } => Response::err(403, verdict.message()),
+        _ => Response::err(429, verdict.message()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ClearBan {
+    ip: String,
+}
+
+async fn bans(app: Arc<App>, _req: Request) -> Response {
+    let rows = lock(&app.guard).list(util::now_ms());
+    Response::json(200, &serde_json::json!({ "limits": rows }))
+}
+
+async fn clear_ban(app: Arc<App>, req: Request) -> Response {
+    let body: ClearBan = match req.json() {
+        Ok(body) => body,
+        Err(err) => return Response::err(400, err),
+    };
+    let Some(ip) = crate::guard::parse_ip(&body.ip) else {
+        return Response::err(400, "IP 无效");
+    };
+    match app.clear_ip(ip) {
+        Ok(true) => Response::json(200, &serde_json::json!({ "cleared": ip.to_string() })),
+        Ok(false) => Response::err(404, "没有这个 IP 的限制"),
+        Err(err) => Response::err(500, err),
+    }
+}
+
+#[derive(Deserialize)]
+struct BackupBody {
+    clients: Vec<catalog::ClientRecord>,
+    maps: Vec<catalog::SavedMap>,
+}
+
+async fn download_backup(app: Arc<App>, _req: Request) -> Response {
+    let clients = lock(&app.records).clone();
+    let mut maps: Vec<catalog::SavedMap> = lock(&app.maps)
+        .values()
+        .map(|m| catalog::SavedMap {
+            id: m.id,
+            client_name: m.client_name.clone(),
+            bind_ip: lock(&m.bind_ip).clone(),
+            bind_port: m.bind_port.load(Ordering::Relaxed),
+            target_host: lock(&m.target_host).clone(),
+            target_port: m.target_port.load(Ordering::Relaxed),
+            reverse: m.reverse.load(Ordering::Relaxed),
+        })
+        .collect();
+    maps.sort_by_key(|m| m.id);
+    Response::json(
+        200,
+        &serde_json::json!({ "clients": clients, "maps": maps }),
+    )
+}
+
+async fn upload_backup(app: Arc<App>, req: Request) -> Response {
+    let body: BackupBody = match req.json() {
+        Ok(body) => body,
+        Err(err) => return Response::err(400, err),
+    };
+    if let Err(err) = app.replace_catalog(body.clients, body.maps) {
+        return Response::err(400, err);
+    }
+    let maps: Vec<_> = lock(&app.maps).values().cloned().collect();
+    let mut warnings = Vec::new();
+    for map in maps {
+        match app.push_map(&map).await {
+            Ok(ack) if ack.status != 0 => warnings.push(format!("{}: {}", map.id, ack.message)),
+            Err(err) if err != "client offline" => warnings.push(format!("{}: {err}", map.id)),
+            _ => {}
+        }
+    }
+    Response::json(200, &serde_json::json!({ "ok": true, "warnings": warnings }))
 }
 
 #[derive(Deserialize)]
@@ -688,6 +820,7 @@ async fn mappings(app: Arc<App>, _req: Request) -> Response {
                 "fail_count": m.fail_count.load(Ordering::Relaxed),
                 "last_error": lock(&m.last_error).clone(),
                 "last_error_ms": m.last_error_ms.load(Ordering::Relaxed),
+                "reverse": m.reverse.load(Ordering::Relaxed),
             })
         })
         .collect();
@@ -699,6 +832,7 @@ struct CreateBody {
     client_name: String,
     bind: String,
     target: String,
+    reverse: Option<bool>,
 }
 
 async fn create_mapping(app: Arc<App>, req: Request) -> Response {
@@ -710,9 +844,24 @@ async fn create_mapping(app: Arc<App>, req: Request) -> Response {
         Ok(v) => v,
         Err(err) => return Response::err(400, err),
     };
-    let (target_host, target_port) = match util::parse_target(body.target.trim()) {
-        Ok(v) => v,
-        Err(err) => return Response::err(400, err),
+    let reverse = body.reverse.unwrap_or(false);
+    let (target_host, target_port) = if reverse {
+        let port = body
+            .target
+            .trim()
+            .trim_start_matches("127.0.0.1:")
+            .parse::<u16>()
+            .ok()
+            .filter(|p| *p != 0);
+        let Some(port) = port else {
+            return Response::err(400, "反向映射的目标写成 127.0.0.1:端口");
+        };
+        ("127.0.0.1".to_string(), port)
+    } else {
+        match util::parse_target(body.target.trim()) {
+            Ok(v) => v,
+            Err(err) => return Response::err(400, err),
+        }
     };
     let opened = match app.open_map(OpenReq {
         client_name: body.client_name.trim().to_string(),
@@ -722,6 +871,7 @@ async fn create_mapping(app: Arc<App>, req: Request) -> Response {
         target_port,
         fixed_id: None,
         persist: true,
+        reverse,
     }) {
         Ok(map) => map,
         Err(err) => {
@@ -747,6 +897,7 @@ async fn create_mapping(app: Arc<App>, req: Request) -> Response {
             "bind": opened.bind_text(),
             "target": opened.target_text(),
             "client_name": opened.client_name,
+            "reverse": opened.reverse.load(Ordering::Relaxed),
             "warning": warning,
         }),
     )

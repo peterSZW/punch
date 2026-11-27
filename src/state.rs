@@ -1,17 +1,17 @@
 use std::collections::{HashMap, VecDeque};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch, Mutex as AsyncMutex};
 
 use crate::catalog::{self, ClientRecord, SavedMap};
 use crate::config::TcpTune;
+use crate::guard::{self, IpGuard, Verdict};
 use crate::proto::CtrlMsg;
 use crate::util::{self, lock};
-use crate::{info, warn};
 
 #[derive(Debug)]
 pub struct MapAck {
@@ -25,6 +25,7 @@ pub struct Client {
     pub addr: String,
     pub connected_ms: u64,
     pub token: [u8; 16],
+    pub proto: u8,
     pub allow_maps: AtomicBool,
     pub ctrl: mpsc::UnboundedSender<CtrlMsg>,
     pub idle: Mutex<VecDeque<TcpStream>>,
@@ -40,6 +41,7 @@ pub struct MapState {
     pub bind_port: AtomicU16,
     pub target_host: Mutex<String>,
     pub target_port: AtomicU16,
+    pub reverse: AtomicBool,
     pub stop: Mutex<watch::Sender<bool>>,
     pub active: AtomicU64,
     pub bytes_in: AtomicU64,
@@ -86,6 +88,7 @@ pub struct OpenReq {
     pub target_port: u16,
     pub fixed_id: Option<u32>,
     pub persist: bool,
+    pub reverse: bool,
 }
 
 pub struct App {
@@ -107,6 +110,9 @@ pub struct App {
     pub next_map: AtomicU32,
     pub next_stream: AtomicU32,
     pub events: Mutex<VecDeque<Event>>,
+    pub guard: Mutex<IpGuard>,
+    /// 管理页 api key 的下一次允许校验时间。所有 IP 共用，拿着这把锁排队。
+    pub admin_login: AsyncMutex<u64>,
     pub bytes_in: AtomicU64,
     pub bytes_out: AtomicU64,
     pub active: AtomicU64,
@@ -191,25 +197,26 @@ impl App {
         lock(&self.maps)
             .values()
             .find(|m| {
-                lock(&m.bind_ip).as_str() == ip && m.bind_port.load(Ordering::Relaxed) == port
+                !m.reverse.load(Ordering::Relaxed)
+                    && lock(&m.bind_ip).as_str() == ip
+                    && m.bind_port.load(Ordering::Relaxed) == port
             })
             .cloned()
     }
 
-    /// 同一把 secret 只能留一条控制连接。新的连上时，旧机器收到通知后退出，不再重连。
-    pub fn insert_client(&self, client: Arc<Client>) {
+    /// 同一把 secret 只能留一条控制连接。已经在线时拒绝新的登录，原来的会话不动。
+    /// 名字还在、连接已经没了，才允许这次接上。
+    pub fn insert_client(&self, client: Arc<Client>) -> bool {
         let mut names = lock(&self.by_name);
-        if let Some(old_id) = names.insert(client.name.clone(), client.id) {
-            if let Some(old) = lock(&self.clients).remove(&old_id) {
-                fail_client_waiters(&old);
-                let _ = old.ctrl.send(CtrlMsg::Superseded {
-                    message: "这个 secret 已经在另一台机器上登录".into(),
-                });
-                info!("replaced previous session client={} id={}", old.name, old.id);
+        if let Some(old_id) = names.get(&client.name).copied() {
+            if lock(&self.clients).contains_key(&old_id) {
+                return false;
             }
         }
+        names.insert(client.name.clone(), client.id);
         drop(names);
         lock(&self.clients).insert(client.id, client);
+        true
     }
 
     pub fn save_catalog(&self) -> Result<(), String> {
@@ -226,10 +233,108 @@ impl App {
                 bind_port: m.bind_port.load(Ordering::Relaxed),
                 target_host: lock(&m.target_host).clone(),
                 target_port: m.target_port.load(Ordering::Relaxed),
+                reverse: m.reverse.load(Ordering::Relaxed),
             })
             .collect();
         maps.sort_by_key(|m| m.id);
         catalog::save(&self.catalog_path, &clients, &maps).map_err(|err| err.to_string())
+    }
+
+    pub fn ip_gate(&self, ip: IpAddr) -> Verdict {
+        let mut guard = lock(&self.guard);
+        if let Err(err) = guard.refresh() {
+            warn!("读取 IP 限制失败: {err}");
+        }
+        guard.gate(guard::canonical(ip), util::now_ms())
+    }
+
+    /// 记一次错误的客户端 secret。暂停和拉黑期间的尝试不记。
+    pub fn record_bad_password(&self, ip: IpAddr) -> Verdict {
+        let saved = {
+            let mut guard = lock(&self.guard);
+            guard.fail(ip, util::now_ms())
+        };
+        let verdict = match saved {
+            Ok(verdict) => verdict,
+            Err(err) => {
+                warn!("保存 IP 限制失败: {err}");
+                self.ip_gate(ip)
+            }
+        };
+        match &verdict {
+            Verdict::Delayed { fails, until_ms } => {
+                let message = format!("{ip} 密码错误 {fails} 次，暂停到 {until_ms}");
+                warn!("{message}");
+                self.push_event(Event {
+                    ts_ms: util::now_ms(),
+                    kind: "ip_delayed".into(),
+                    client_name: String::new(),
+                    map_id: 0,
+                    message,
+                });
+            }
+            Verdict::Banned { fails } => {
+                let message = format!("{ip} 密码错误累计 {fails} 次，已拉黑");
+                warn!("{message}");
+                self.push_event(Event {
+                    ts_ms: util::now_ms(),
+                    kind: "ip_banned".into(),
+                    client_name: String::new(),
+                    map_id: 0,
+                    message,
+                });
+                self.kick_ip(ip);
+            }
+            Verdict::Open { .. } => {}
+        }
+        verdict
+    }
+
+    /// 记一次错误的管理页 api key。满 10 次拉黑。已经拉黑的尝试不记。
+    pub fn record_admin_fail(&self, ip: IpAddr) -> Verdict {
+        let saved = {
+            let mut guard = lock(&self.guard);
+            guard.admin_fail(ip, util::now_ms())
+        };
+        let verdict = match saved {
+            Ok(verdict) => verdict,
+            Err(err) => {
+                warn!("保存 IP 限制失败: {err}");
+                self.ip_gate(ip)
+            }
+        };
+        match &verdict {
+            Verdict::Banned { fails } => {
+                let message = format!("{ip} 管理页 api key 错误 {fails} 次，已拉黑");
+                warn!("{message}");
+                self.push_event(Event {
+                    ts_ms: util::now_ms(),
+                    kind: "ip_banned".into(),
+                    client_name: String::new(),
+                    map_id: 0,
+                    message,
+                });
+                self.kick_ip(ip);
+            }
+            Verdict::Open { fails } => {
+                warn!("{ip} 管理页 api key 错误 {fails} 次");
+            }
+            Verdict::Delayed { .. } => {}
+        }
+        verdict
+    }
+
+    pub fn clear_ip(&self, ip: IpAddr) -> Result<bool, String> {
+        lock(&self.guard).clear(ip).map_err(|err| err.to_string())
+    }
+
+    fn kick_ip(&self, ip: IpAddr) {
+        let ip = guard::canonical(ip);
+        for client in lock(&self.clients).values() {
+            if socket_ip(&client.addr) == Some(ip) {
+                let _ = client.cancel.send(true);
+            }
+        }
     }
 
     pub fn disconnect_client(&self, id: u64, name: &str) {
@@ -244,6 +349,12 @@ impl App {
             fail_client_waiters(&client);
         }
     }
+}
+
+fn socket_ip(addr: &str) -> Option<IpAddr> {
+    addr.parse::<SocketAddr>()
+        .ok()
+        .map(|socket| guard::canonical(socket.ip()))
 }
 
 pub fn fail_client_waiters(client: &Client) {

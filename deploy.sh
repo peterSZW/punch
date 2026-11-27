@@ -214,6 +214,7 @@ rsync -az --delete \
   --exclude 'target-windows/' \
   --exclude 'punch-server.yaml' \
   --exclude 'punch-clients.json' \
+  --exclude 'punch-guard.json' \
   --exclude '*.client.addr' \
   --exclude 'certs/' \
   --exclude 'deploy.local.env' \

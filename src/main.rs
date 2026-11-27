@@ -16,6 +16,12 @@ use punch::relay::io_mode;
 use punch::server;
 use punch::util;
 
+const DEFAULT_SERVER: &str = "gzfjsoft.com:6100";
+
+fn built_at() -> &'static str {
+    env!("PUNCH_BUILD_TIME")
+}
+
 fn main() -> ExitCode {
     punch::log::init();
     match real() {
@@ -74,6 +80,9 @@ async fn cmd_server(_args: Vec<String>) -> Result<()> {
 
 #[cfg(unix)]
 async fn cmd_server(args: Vec<String>) -> Result<()> {
+    if args.first().map(String::as_str) == Some("black") {
+        return cmd_black(args);
+    }
     netutil::raise_nofile();
     let mut config_path = PathBuf::from("punch-server.yaml");
     let mut i = 0;
@@ -96,6 +105,7 @@ async fn cmd_server(args: Vec<String>) -> Result<()> {
         println!("配置 {}", config_path.display());
     }
     let bound = server::bind(cfg)?;
+    println!("版本更新  {}", built_at());
     println!("io        {mode}（Linux 上是 epoll + splice 零拷贝）", mode = io_mode());
     println!("控制通道  {}", bound.control);
     println!("数据通道  {}", bound.data);
@@ -106,6 +116,69 @@ async fn cmd_server(args: Vec<String>) -> Result<()> {
         let _ = tx.send(true);
     });
     bound.serve(rx).await
+}
+
+fn cmd_black(args: Vec<String>) -> Result<()> {
+    let mut config_path = PathBuf::from("punch-server.yaml");
+    let mut action = None;
+    let mut ip_text = None;
+    let mut i = 1;
+    while i < args.len() {
+        let (flag, inline) = split_flag(&args[i]);
+        i += 1;
+        match flag.as_str() {
+            "-c" | "--config" => {
+                config_path = PathBuf::from(take_val(&args, &mut i, &flag, inline)?);
+            }
+            "list" if action.is_none() => action = Some("list"),
+            "rm" if action.is_none() => action = Some("rm"),
+            other if action == Some("rm") && ip_text.is_none() && !other.starts_with('-') => {
+                ip_text = Some(other.to_string());
+            }
+            other => bail!("未知参数 {other}"),
+        }
+    }
+    let path = punch::guard::path_for(&config_path);
+    let mut guard = punch::guard::IpGuard::load(path)?;
+    match action {
+        Some("list") => {
+            let rows = guard.blacklist()?;
+            if rows.is_empty() {
+                println!("黑名单是空的");
+            }
+            for row in rows {
+                println!("{}", black_line(&row));
+            }
+            Ok(())
+        }
+        Some("rm") => {
+            let text = ip_text.ok_or_else(|| anyhow!("用法: punch server black rm IP"))?;
+            let Some(ip) = punch::guard::parse_ip(&text) else {
+                bail!("IP 无效: {text}");
+            };
+            if !guard.clear(ip)? {
+                bail!("黑名单里没有 {ip}");
+            }
+            println!("已删除 {ip}");
+            Ok(())
+        }
+        _ => bail!("用法: punch server black list | punch server black rm IP"),
+    }
+}
+
+fn black_line(row: &punch::guard::LimitRow) -> String {
+    let mut parts = Vec::new();
+    if row.admin_fails > 0 {
+        parts.push(format!("api key 失败 {} 次", row.admin_fails));
+    }
+    if row.fails > 0 {
+        parts.push(format!("secret 失败 {} 次", row.fails));
+    }
+    if parts.is_empty() {
+        row.ip.clone()
+    } else {
+        format!("{}    {}", row.ip, parts.join("，"))
+    }
 }
 
 async fn cmd_client(args: Vec<String>) -> Result<()> {
@@ -131,10 +204,10 @@ fn parse_client(args: Vec<String>) -> Result<Options> {
         let (flag, inline) = split_flag(&args[i]);
         i += 1;
         match flag.as_str() {
-            "-s" | "--server" => server = Some(take_val(&args, &mut i, &flag, inline)?),
-            "--secret" => secret = Some(take_val(&args, &mut i, &flag, inline)?),
+            "--server" => server = Some(take_val(&args, &mut i, &flag, inline)?),
+            "-s" | "--secret" => secret = Some(take_val(&args, &mut i, &flag, inline)?),
             "-k" | "--key" => {
-                bail!("客户端登录用 --secret。管理页的 api key 不能拿来连接")
+                bail!("客户端登录用 -s 或 --secret。管理页的 api key 不能拿来连接")
             }
             "-n" | "--name" => bail!("客户端名字由服务端分配，不要传 --name"),
             "-m" | "--map" => bail!("连接时不能带 -m。连上之后，被允许的客户端用 punch map add"),
@@ -147,8 +220,8 @@ fn parse_client(args: Vec<String>) -> Result<Options> {
             other => bail!("未知参数 {other}"),
         }
     }
-    let server = parse_addr(&server.ok_or_else(|| anyhow!("需要 --server host:port"))?)?;
-    let secret = secret.ok_or_else(|| anyhow!("需要 --secret"))?;
+    let server = parse_addr(server.as_deref().unwrap_or(DEFAULT_SERVER))?;
+    let secret = secret.ok_or_else(|| anyhow!("需要 -s 或 --secret"))?;
     let expose = if let Some(expose) = expose {
         let bench = bench.context("--expose-bench 需要同时指定 --bench")?;
         let (bind_ip, bind_port) = util::parse_bind(&expose).map_err(anyhow::Error::msg)?;
@@ -309,7 +382,7 @@ fn take_val(args: &[String], i: &mut usize, flag: &str, inline: Option<String>) 
 }
 
 fn short_help() -> &'static str {
-    "用法: punch server [-c punch-server.yaml] | punch client --server HOST:PORT --secret SECRET | punch map list"
+    "用法: punch server [-c punch-server.yaml] | punch client -s SECRET [--server gzfjsoft.com:6100] | punch map list"
 }
 
 fn print_help() {
@@ -319,15 +392,20 @@ fn print_help() {
 {short}
 
   punch server [-c FILE]     启动服务端。没有配置文件时会在当前目录生成
+  punch server black list    列出拉黑的 IP
+  punch server black rm IP   从黑名单删除一个 IP
   punch client [选项]        用 secret 连到服务端
   punch map ...              连上之后，被允许的客户端可以改映射
 
 服务端监听 0.0.0.0 或 127.0.0.1，把进来的 TCP 转到客户端能访问的任意 IP 和端口。
 Linux 上用 epoll 接入，数据面用 splice 零拷贝。管理页打进这个二进制，HTTPS 证书用 nginx 的 PEM。
 
+版本更新时间  {built}
+
 环境变量 RUST_LOG=debug 可以看连接日志。
 "#,
-        short = short_help()
+        short = short_help(),
+        built = built_at()
     );
 }
 
@@ -347,21 +425,25 @@ fn print_server_help() {
       nginx 的 ssl_certificate 和 ssl_certificate_key，PEM
       支持 PRIVATE KEY、RSA PRIVATE KEY、EC PRIVATE KEY
 
-管理页 https://<主机>:8443/  自签名证书的域名是 localhost
+punch server black list [-c FILE]
+punch server black rm IP [-c FILE]
+    黑名单写在配置旁边的 punch-guard.json。服务开着时删除也会立刻生效。
+
+管理页 https://<主机>:6102/  自签名证书的域名是 localhost
 增加映射也可以：
   curl -k -H "X-Api-Key: KEY" -H "Content-Type: application/json" \
     -d '{{"client_name":"edge","bind":"0.0.0.0:18080","target":"10.0.0.8:80"}}' \
-    https://127.0.0.1:8443/api/mappings
+    https://127.0.0.1:6102/api/mappings
 "#
     );
 }
 
 fn print_client_help() {
     println!(
-        r#"  punch client --server HOST:PORT --secret SECRET [选项]
+        r#"  punch client -s SECRET [--server HOST:PORT] [选项]
 
-  -s, --server HOST:PORT     服务端控制端口
-      --secret SECRET        管理页给这个客户端分配的 secret
+  -s, --secret SECRET        管理页给这个客户端分配的 secret
+      --server HOST:PORT     服务端控制端口，默认 gzfjsoft.com:6100
   --bench ADDR               在客户端开一个 HTTP，用来压测隧道
                              GET /bench?size=1048576
                              POST /bench
@@ -374,7 +456,7 @@ fn print_client_help() {
   punch map update 3 0.0.0.0:8080=10.0.0.8:81
   punch map del 3
 
-同一把 secret 只能有一台机器连着。另一台用它登录时，这台会退出并且不再重连。
+同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出。
 连接时不能带 -m。映射由管理页或 punch map 修改，客户端会自动用最新的。
 "#
     );
@@ -405,7 +487,7 @@ mod tests {
         let err = parse_client(vec![
             "--server".into(),
             "127.0.0.1:8024".into(),
-            "--secret".into(),
+            "-s".into(),
             "secret-0123456789".into(),
             "-m".into(),
             "0.0.0.0:1=127.0.0.1:2".into(),
@@ -413,5 +495,19 @@ mod tests {
         .unwrap_err();
         let text = err.to_string();
         assert!(text.contains("不能带"), "{text}");
+    }
+
+    #[test]
+    fn client_short_secret_overrides_default_server() {
+        assert_eq!(super::DEFAULT_SERVER, "gzfjsoft.com:6100");
+        let opts = parse_client(vec![
+            "-s".into(),
+            "secret-0123456789".into(),
+            "--server".into(),
+            "127.0.0.1:9".into(),
+        ])
+        .unwrap();
+        assert_eq!(opts.secret, "secret-0123456789");
+        assert_eq!(opts.server, "127.0.0.1:9".parse().unwrap());
     }
 }

@@ -30,14 +30,13 @@
   header { border-bottom: 1px solid var(--line); background: rgba(18, 20, 15, 0.94); position: sticky; top: 0; z-index: 3; }
   .brand {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 16px;
     padding: 14px 22px 0;
   }
   .mark { color: var(--lime); font-weight: 700; letter-spacing: 0.14em; font-size: 16px; }
   .sub, #meta { color: var(--dim); font-size: 12px; }
-  #meta { margin-left: auto; }
-  #logout { margin-left: 12px; }
+  .brand-side { margin-left: auto; display: flex; align-items: center; gap: 12px; }
   .tabs { display: flex; gap: 4px; padding: 10px 18px 0; overflow-x: auto; }
   .tabs button {
     background: transparent;
@@ -77,6 +76,7 @@
   }
   button { cursor: pointer; }
   button:hover, .cards a:hover { border-color: var(--lime); color: var(--lime-2); }
+  button.danger { color: var(--bad); border-color: var(--bad); }
   button.danger:hover { border-color: var(--bad); color: var(--bad); }
   button.primary { background: var(--lime); color: #172000; border-color: var(--lime); font-weight: 700; }
   button.primary:hover { color: #172000; background: var(--lime-2); }
@@ -132,10 +132,33 @@
   .when { color: var(--dim); }
   .split { display: grid; grid-template-columns: 340px 1fr; gap: 12px; }
   .empty { color: var(--dim); padding: 12px 0; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .toolbar h2 { margin: 0; }
+  td .actions { display: flex; gap: 6px; white-space: nowrap; }
+  tr.group td { background: var(--bg-3); color: var(--lime-2); }
+  .port-err { display: block; color: var(--bad); font-size: 12px; line-height: 1.35; margin-top: 2px; }
+  dialog {
+    color: var(--text);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    padding: 18px;
+    width: min(460px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+  }
+  dialog::backdrop { background: rgba(8, 10, 6, 0.72); }
+  dialog h2 { margin: 0 0 8px; }
+  dialog input, dialog select { width: 100%; }
+  dialog .row > input, dialog .row > select { width: auto; min-width: 0; }
+  .dlg-actions { display: flex; gap: 8px; margin-top: 16px; }
+  .dlg-actions button { flex: none; }
+  .map-graph { overflow-x: auto; }
+  .map-graph svg { display: block; width: 100%; height: auto; }
+  .map-line-live { stroke-dasharray: 7 9; animation: map-dash 0.9s linear infinite; }
+  @keyframes map-dash { to { stroke-dashoffset: -32; } }
   @media (max-width: 800px) {
     .stats, .cards, .split, .facts { grid-template-columns: 1fr; }
     .brand { flex-wrap: wrap; }
-    #meta { margin-left: 0; }
     main { padding: 16px; }
   }
 </style>
@@ -144,17 +167,20 @@
 <header>
   <div class="brand">
     <div class="mark">PUNCH</div>
-    <div class="sub">反向 TCP 隧道</div>
-    <div id="meta"></div>
-    <button id="logout" class="hidden" type="button">退出</button>
+    <div class="sub">反向 TCP 隧道 · __PUNCH_BUILT__</div>
+    <div class="brand-side">
+      <div id="meta"></div>
+      <button id="login-btn" class="primary" type="button">登录</button>
+      <button id="logout" class="hidden" type="button">退出</button>
+    </div>
   </div>
   <nav class="tabs">
     <button type="button" data-tab="guide" class="on">客户端</button>
-    <button type="button" data-tab="accounts">账号</button>
-    <button type="button" data-tab="overview">概览</button>
-    <button type="button" data-tab="maps">映射</button>
-    <button type="button" data-tab="events">事件</button>
-    <button type="button" data-tab="settings">设置</button>
+    <button type="button" data-tab="accounts" data-auth class="hidden">账号</button>
+    <button type="button" data-tab="overview" data-auth class="hidden">概览</button>
+    <button type="button" data-tab="maps" data-auth class="hidden">映射</button>
+    <button type="button" data-tab="events" data-auth class="hidden">事件</button>
+    <button type="button" data-tab="settings" data-auth class="hidden">设置</button>
   </nav>
 </header>
 <main>
@@ -169,9 +195,9 @@
     <h2>连接之前</h2>
     <ol class="steps">
       <li>选和机器对应的文件。macOS 包不能在 Intel 芯片上跑，Windows 包不能用来启动服务端。</li>
-      <li>把 <code>&lt;secret&gt;</code> 换成管理员给你的那一把。管理页的 api key 不能拿来连接。</li>
-      <li><code>--server</code> 是控制通道，客户端只连这一个地址。数据通道在握手之后自动建立。</li>
-      <li>同一把 secret 只能有一台机器连着。另一台用它登录时，原来的那台会退出，并且不再重连。</li>
+      <li>把 <code>&lt;secret&gt;</code> 换成管理员给你的那一把，填在 <code>-s</code> 后面。<code>--secret</code> 是同一个参数。管理页的 api key 不能拿来连接。</li>
+      <li>不写 <code>--server</code> 时连 <code>gzfjsoft.com:6100</code>。要连别的控制通道时再写 <code>--server</code>。数据通道在握手之后自动建立。</li>
+      <li>同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出，原来的继续听端口。</li>
       <li>连接时不要带 <code>-m</code>。映射在管理页里改。被允许的客户端连上之后，可以用 <code>punch map</code> 自己改。</li>
     </ol>
     <h2>命令</h2>
@@ -179,41 +205,29 @@
     <div class="cmd"><pre id="demo-linux" class="demo"></pre><button type="button" data-copy="demo-linux">复制</button></div>
     <div class="cmd"><pre id="demo-win" class="demo"></pre><button type="button" data-copy="demo-win">复制</button></div>
     <div class="callout"><strong>改映射。</strong>连上之后，如果管理员允许这台客户端自己改：<code id="map-demo"></code>。左边是服务端监听的地址，右边是客户端能访问的地址。管理页上的修改会马上生效。</div>
-  </section>
-
-  <section id="login" class="login hidden">
-    <h1>登录</h1>
-    <p class="dim">输入配置文件里的 api key。它只用于管理页，不能当作客户端的 secret。</p>
-    <input id="key" type="password" placeholder="api key" autocomplete="current-password">
-    <div style="margin-top:12px"><button id="enter" class="primary" type="button">进入</button></div>
-    <div id="login-err" class="err"></div>
+    <h2>服务端怎么运行</h2>
+    <p class="lead">服务端和客户端是同一个 <code>punch</code>。Linux 和 macOS（Apple 芯片）上执行 <code>punch server</code>。Windows 下载包只包含客户端。</p>
+    <ol class="steps">
+      <li>在要对外的机器上进入一个目录，执行 <code>punch server</code>。这个目录没有 <code>punch-server.yaml</code> 时，会生成配置和一份自签名证书，并在终端打出 api key。api key 只在生成这一次出现。</li>
+      <li>已经有配置时用 <code>punch server -c /path/punch-server.yaml</code>。控制、数据、管理页三个地址写在这个文件里。新生成的默认是控制 <code>0.0.0.0:6100</code>、数据 <code>0.0.0.0:6101</code>、管理页 <code>0.0.0.0:6102</code>。<code>0.0.0.0</code> 对外，<code>127.0.0.1</code> 只本机。</li>
+      <li>浏览器打开 <code>https://主机:管理端口/</code>，用 yaml 里的 api key 登录。在「账号」里建客户端，把 secret 填到上面的 <code>-s</code>。客户端连的是控制端口，数据端口在握手之后由服务端告诉它。</li>
+      <li>客户端名册在配置旁边的 <code>punch-clients.json</code>，拉黑记录在 <code>punch-guard.json</code>。查看和删除拉黑用 <code>punch server black list -c 配置文件</code>、<code>punch server black rm IP -c 配置文件</code>。这两条只改黑名单，不启动服务端。服务开着时，文件一改就会重新读入。</li>
+    </ol>
+    <h2>这台服务端</h2>
+    <p>由 systemd 的 <code>punch.service</code> 开机拉起。工作目录是 <code>/var/local/punch</code>，配置是 <code>/var/local/punch/punch-server.yaml</code>，证书在同目录的 <code>certs/</code>。</p>
+    <div class="cmd"><pre class="demo">systemctl status punch
+journalctl -u punch -n 40 --no-pager</pre></div>
+    <div class="callout"><strong>进程。</strong><code>/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml</code>。当前端口写在 yaml 里：控制 <code>6100</code>，数据 <code>6101</code>，管理页 <code>6102</code>。改端口先改 yaml，再 <code>systemctl restart punch</code>。进程异常退出后会自动再拉起。</div>
   </section>
 
   <section data-pane="accounts" class="hidden">
     <h1>客户端账号</h1>
     <p class="lead">每台要连进来的机器先在这里建一个账号。secret 只在登录后显示，方便复制。同一把 secret 同时只能有一台机器在线。</p>
-    <div class="split">
-      <div class="panel">
-        <h2>新建</h2>
-        <label>名字</label>
-        <input id="acc-name" placeholder="edge" autocomplete="off">
-        <label>secret</label>
-        <input id="acc-secret" placeholder="留空则自动生成" autocomplete="off">
-        <label class="check"><input id="acc-allow" type="checkbox"> 允许这台客户端自己添加和修改映射</label>
-        <div style="margin-top:14px"><button id="acc-create" class="primary" type="button">创建</button></div>
-        <div id="acc-err" class="err"></div>
+    <div class="panel">
+      <div class="toolbar">
+        <h2>已有客户端</h2>
+        <button id="open-account" class="primary" type="button">新建</button>
       </div>
-      <div class="panel">
-        <h2>怎么用</h2>
-        <ol class="steps">
-          <li>名字用来在映射里选择这台客户端。建好之后不能改名。</li>
-          <li>把 secret 填进客户端的 <code>--secret</code>。换 secret 会让当前连接退出。</li>
-          <li>关掉「自己改映射」之后，<code>punch map</code> 会失败。管理页仍然可以改。</li>
-        </ol>
-      </div>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <h2>已有客户端</h2>
       <table>
         <thead>
           <tr><th>名字</th><th>secret</th><th>自己改映射</th><th>状态</th><th></th></tr>
@@ -248,39 +262,20 @@
   <section data-pane="maps" class="hidden">
     <h1>端口映射</h1>
     <p class="lead">一条映射把服务端上的一个端口交给某个客户端。客户端当时不在线也可以先建，它下次连上会自动用这里的最新配置。改监听或目标后马上生效。</p>
-    <div class="split">
-      <div class="panel">
-        <h2>新建</h2>
-        <label>客户端</label>
-        <select id="client"></select>
-        <label>服务端监听</label>
-        <div class="row">
-          <select id="bind-ip">
-            <option>0.0.0.0</option>
-            <option>127.0.0.1</option>
-          </select>
-          <input id="bind-port" inputmode="numeric" placeholder="端口，0 表示自动">
-        </div>
-        <label>客户端去连接的地址</label>
-        <input id="target" placeholder="10.0.0.8:80 或 192.168.1.9:22">
-        <div style="margin-top:14px"><button id="create" class="primary" type="button">创建</button></div>
-        <div id="form-err" class="err"></div>
-      </div>
-      <div class="panel">
-        <h2>怎么填</h2>
-        <ol class="steps">
-          <li>先在「账号」里建客户端。下拉框里没有名字时，不能从这里新建。离线的也可以先建映射。</li>
-          <li><code>0.0.0.0</code> 表示按服务端所在机器的网卡对外。只想给本机程序用时选 <code>127.0.0.1</code>。</li>
-          <li>监听地址必须是 IP，不能写域名。目标可以写 IP 或客户端能解析的主机名。</li>
-          <li>创建之后客户端会马上试连一次。连不上时这一行变红，映射不会被删掉。</li>
-        </ol>
-      </div>
+    <div class="panel">
+      <h2>连接</h2>
+      <p class="dim">左边是客户端，右边是服务器。线从监听的那一端指向另一端要去连接的地址，两头写的是各自的端口。实线是当前能走的映射，虚线是客户端不在线，流动的虚线表示此刻有连接在传数据。出错时，原因写在出问题的那个端口旁边，感叹号上悬停可以看到完整信息。服务器上如果一个正向监听和一个反向拨出是同一个地址，这两个端口会再连在一起。<code>0.0.0.0</code> 和 <code>127.0.0.1</code> 的同一端口也算同一个。</p>
+      <div id="map-graph" class="map-graph"></div>
+      <div id="map-graph-empty" class="empty hidden">还没有在线客户端，也没有映射。</div>
     </div>
     <div class="panel" style="margin-top:12px">
-      <h2>现有映射</h2>
+      <div class="toolbar">
+        <h2>现有映射</h2>
+        <button id="open-map" class="primary" type="button">新建</button>
+      </div>
       <table>
         <thead>
-          <tr><th>id</th><th>客户端</th><th>连接</th><th>流量</th><th>监听</th><th>目标</th><th>状态</th><th></th></tr>
+          <tr><th>id</th><th>方向</th><th>连接</th><th>流量</th><th>监听</th><th>目标</th><th>状态</th><th></th></tr>
         </thead>
         <tbody id="maps"></tbody>
       </table>
@@ -297,6 +292,7 @@
         <li><code>bind_fail</code>：服务端没能听这个端口，常见原因是端口已被占用。</li>
         <li><code>listen_fail</code>：目标没有进程在监听，连接被拒绝。</li>
         <li><code>target_error</code>：目标地址解析失败、超时或网络不可达。</li>
+        <li><code>ip_delayed</code> / <code>ip_banned</code>：这个 IP 密码错误达到暂停或禁止。</li>
       </ul>
       <ul id="events" class="events"></ul>
       <div id="events-empty" class="empty hidden">还没有事件。</div>
@@ -306,28 +302,138 @@
   <section data-pane="settings" class="hidden">
     <h1>设置</h1>
     <p class="lead">api key 只给管理页使用。客户端登录用各自的 secret，改这里不会踢掉已经连上的客户端。</p>
-    <div class="panel stack">
-      <label>新的 api key</label>
-      <input id="new-key" type="password" autocomplete="new-password" placeholder="至少 8 个字符">
-      <label>再输入一次</label>
-      <input id="new-key-2" type="password" autocomplete="new-password">
-      <div style="margin-top:14px"><button id="save-key" class="primary" type="button">保存</button></div>
-      <div id="key-err" class="err"></div>
+    <div class="panel">
+      <h2>api key</h2>
+      <p class="dim">更换之后，其他打开着的管理页会在下一次刷新时退出。已经连着的客户端继续用原来的 secret。当前密钥不会显示在页面上。</p>
+      <button id="open-key" class="primary" type="button">更换 api key</button>
       <div id="key-ok" class="good"></div>
     </div>
-    <div class="callout"><strong>保存之后。</strong>其他打开着的管理页会在下一次刷新时退出。已经连着的客户端继续用原来的 secret。当前密钥不会显示在页面上，请自己保管新密钥。</div>
+    <div class="panel" style="margin-top:12px">
+      <h2>配置备份</h2>
+      <p class="dim">下载的文件包含全部客户端、secret 和端口映射。上传会替换服务器上的这些配置，不改 api key。</p>
+      <div style="margin-top:14px">
+        <button id="backup-down" type="button">下载备份</button>
+        <button id="backup-up" type="button">上传配置</button>
+        <input id="backup-file" type="file" accept="application/json,.json" class="hidden">
+      </div>
+      <div id="backup-err" class="err"></div>
+      <div id="backup-ok" class="good"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>IP 限制</h2>
+      <p class="dim">管理页 api key 每错一次，下一次校验要等 5 秒，所有 IP 排同一个队。同一个 IP 的 api key 累计错 10 次就拉黑。客户端 secret 仍是满 5 次暂停 10 分钟，累计 25 次拉黑。拉黑期间这个 IP 不能再登录。这里或 <code>punch server black rm</code> 可以删除。</p>
+      <table>
+        <thead>
+          <tr><th>IP</th><th>secret</th><th>api key</th><th>状态</th><th></th></tr>
+        </thead>
+        <tbody id="bans"></tbody>
+      </table>
+      <div id="bans-empty" class="empty">没有被限制的 IP。</div>
+      <div id="bans-err" class="err"></div>
+    </div>
   </section>
 </main>
+
+<dialog id="dlg-login">
+  <h2>登录</h2>
+  <p class="dim">输入配置文件里的 api key。它只用于管理页，不能当作客户端的 secret。</p>
+  <label>api key</label>
+  <input id="key" type="password" placeholder="api key" autocomplete="current-password">
+  <div class="dlg-actions">
+    <button id="enter" class="primary" type="button">进入</button>
+    <button type="button" data-close>取消</button>
+  </div>
+  <div id="login-err" class="err"></div>
+</dialog>
+
+<dialog id="dlg-account">
+  <h2 id="acc-title">新建客户端</h2>
+  <p class="dim">名字建好后不能改。secret 填进客户端的 <code>-s</code>。换 secret 会让当前连接退出。关掉「自己改映射」之后，<code>punch map</code> 会失败，管理页仍然可以改。</p>
+  <label>名字</label>
+  <input id="acc-name" placeholder="edge" autocomplete="off">
+  <label>secret</label>
+  <input id="acc-secret" placeholder="留空则自动生成" autocomplete="off">
+  <label class="check"><input id="acc-allow" type="checkbox"> 允许这台客户端自己添加和修改映射</label>
+  <div class="dlg-actions">
+    <button id="acc-save" class="primary" type="button">创建</button>
+    <button type="button" data-close>取消</button>
+  </div>
+  <div id="acc-err" class="err"></div>
+</dialog>
+
+<dialog id="dlg-map">
+  <h2 id="map-title">新建映射</h2>
+  <div id="map-create-fields">
+    <p class="dim">先在「账号」里建客户端，离线的也可以先建映射。<code>0.0.0.0</code> 按网卡对外，<code>127.0.0.1</code> 只给本机。监听必须是 IP。创建后客户端会马上试连，连不上这一行变红，映射仍保留。</p>
+    <label>客户端</label>
+    <select id="client"></select>
+    <label>方向</label>
+    <select id="map-dir">
+      <option value="forward">服务端监听，客户端去连接目标</option>
+      <option value="reverse">客户端监听，转到服务端 127.0.0.1</option>
+    </select>
+    <label id="bind-label">服务端监听</label>
+    <div class="row">
+      <select id="bind-ip">
+        <option>0.0.0.0</option>
+        <option>127.0.0.1</option>
+      </select>
+      <input id="bind-port" inputmode="numeric" placeholder="端口，0 表示自动">
+    </div>
+    <label id="target-label">客户端去连接的地址</label>
+    <input id="target" placeholder="10.0.0.8:80 或 192.168.1.9:22">
+    <input id="reverse-port" class="hidden" inputmode="numeric" placeholder="服务端 127.0.0.1 的端口">
+  </div>
+  <div id="map-edit-fields" class="hidden">
+    <p id="map-edit-meta" class="dim"></p>
+    <p class="dim">方向不能在这里改。要换方向，先关闭这条再新建。</p>
+    <label>监听</label>
+    <input id="edit-bind" autocomplete="off">
+    <label>目标</label>
+    <input id="edit-target" autocomplete="off">
+  </div>
+  <div class="dlg-actions">
+    <button id="map-save" class="primary" type="button">创建</button>
+    <button type="button" data-close>取消</button>
+  </div>
+  <div id="form-err" class="err"></div>
+</dialog>
+
+<dialog id="dlg-key">
+  <h2>更换 api key</h2>
+  <p class="dim">至少 8 个字符。保存后请自己保管，页面不会再显示它。</p>
+  <label>新的 api key</label>
+  <input id="new-key" type="password" autocomplete="new-password" placeholder="至少 8 个字符">
+  <label>再输入一次</label>
+  <input id="new-key-2" type="password" autocomplete="new-password">
+  <div class="dlg-actions">
+    <button id="save-key" class="primary" type="button">保存</button>
+    <button type="button" data-close>取消</button>
+  </div>
+  <div id="key-err" class="err"></div>
+</dialog>
+
+<dialog id="dlg-confirm">
+  <h2 id="confirm-title">确认</h2>
+  <p id="confirm-text"></p>
+  <div class="dlg-actions">
+    <button id="confirm-ok" class="primary" type="button">确定</button>
+    <button type="button" data-close>取消</button>
+  </div>
+  <div id="confirm-err" class="err"></div>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const store = "punch.apiKey";
 const tabStore = "punch.tab";
 const punchPort = __PUNCH_PORT__;
 const endpoint = location.hostname + ":" + punchPort;
-const locked = { accounts: 1, overview: 1, maps: 1, events: 1, settings: 1 };
 
 function clientCmd(bin) {
-  return bin + " client --server " + endpoint + " --secret <secret>";
+  var cmd = bin + " client";
+  if (endpoint !== "gzfjsoft.com:6100") cmd += " --server " + endpoint;
+  return cmd + " -s <secret>";
 }
 
 $("demo-mac").textContent = "# macOS（Apple 芯片）\nchmod +x punch-macos\n" + clientCmd("./punch-macos");
@@ -338,19 +444,51 @@ $("map-demo").textContent = "punch map add 0.0.0.0:18080=127.0.0.1:8080";
 function key() { return sessionStorage.getItem(store) || ""; }
 
 function showAuth(on) {
+  $("login-btn").classList.toggle("hidden", on);
   $("logout").classList.toggle("hidden", !on);
+  document.querySelectorAll("[data-auth]").forEach((b) => b.classList.toggle("hidden", !on));
   if (!on) $("meta").textContent = "";
 }
 
 function selectTab(name) {
-  if (!document.querySelector('[data-pane="' + name + '"]')) name = "guide";
+  if (!key() || !document.querySelector('[data-pane="' + name + '"]')) name = "guide";
   sessionStorage.setItem(tabStore, name);
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
-  const needLogin = !!locked[name] && !key();
-  $("login").classList.toggle("hidden", !needLogin);
   document.querySelectorAll("[data-pane]").forEach((pane) => {
-    pane.classList.toggle("hidden", needLogin || pane.dataset.pane !== name);
+    pane.classList.toggle("hidden", pane.dataset.pane !== name);
   });
+}
+
+function openDialog(id) {
+  const d = $(id);
+  if (!d.open) d.showModal();
+}
+
+function closeDialogs(except) {
+  document.querySelectorAll("dialog").forEach((d) => {
+    if (d.open && d.id !== except) d.close();
+  });
+}
+
+function confirmDialog(opt) {
+  $("confirm-title").textContent = opt.title;
+  $("confirm-text").textContent = opt.text;
+  const ok = $("confirm-ok");
+  ok.textContent = opt.ok || "确定";
+  ok.className = opt.danger ? "danger" : "primary";
+  $("confirm-err").textContent = "";
+  ok.onclick = async () => {
+    ok.disabled = true;
+    try {
+      await opt.action();
+      $("dlg-confirm").close();
+    } catch (e) {
+      $("confirm-err").textContent = e.message;
+    } finally {
+      ok.disabled = false;
+    }
+  };
+  openDialog("dlg-confirm");
 }
 
 document.querySelectorAll("[data-tab]").forEach((b) => {
@@ -387,7 +525,10 @@ async function api(path, opt) {
   if (res.status === 401) {
     sessionStorage.removeItem(store);
     showAuth(false);
-    selectTab(sessionStorage.getItem(tabStore) || "guide");
+    selectTab("guide");
+    $("login-err").textContent = "api key 无效";
+    closeDialogs("dlg-login");
+    openDialog("dlg-login");
     throw new Error("api key 无效");
   }
   if (!res.ok) throw new Error((data && data.error) || res.statusText);
@@ -418,6 +559,294 @@ function uptime(ms) {
   return m + " 分 " + (s % 60) + " 秒";
 }
 
+function svgEl(name, attrs) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", name);
+  Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k]));
+  return n;
+}
+
+function clipText(text, max) {
+  text = String(text || "");
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+
+function renderMapGraph(clients, mappings, overview) {
+  const box = $("map-graph");
+  const empty = $("map-graph-empty");
+  const byName = new Map();
+  (clients || []).forEach((c) => byName.set(c.name, c));
+  const names = new Set();
+  (clients || []).forEach((c) => { if (c.online) names.add(c.name); });
+  (mappings || []).forEach((m) => names.add(m.client_name));
+  const list = [...names].map((name) => {
+    const c = byName.get(name) || { name: name, online: false, addr: "" };
+    return {
+      name: name,
+      online: !!c.online,
+      addr: c.addr || "",
+      maps: (mappings || []).filter((m) => m.client_name === name).sort((a, b) => a.id - b.id),
+    };
+  }).sort((a, b) => (a.online === b.online ? a.name.localeCompare(b.name) : (a.online ? -1 : 1)));
+  if (!list.length) {
+    box.replaceChildren();
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+
+  const left = 8;
+  const cardW = 268;
+  const bridge = 156;
+  const rightX = left + cardW + bridge;
+  const width = rightX + cardW + 56;
+  const headH = 36;
+  const padB = 12;
+  const gap = 14;
+  let cursor = 8;
+  const blocks = list.map((client) => {
+    let rows = 32;
+    if (client.maps.length) {
+      rows = 0;
+      client.maps.forEach((m) => { rows += m.last_error ? 48 : 32; });
+    }
+    const h = headH + rows + padB;
+    const block = { client: client, y: cursor, h: h };
+    cursor += h + gap;
+    return block;
+  });
+  const height = cursor - gap + 8;
+  const svg = svgEl("svg", {
+    viewBox: "0 0 " + width + " " + height,
+    role: "img",
+    "aria-label": "客户端和服务器的端口映射",
+  });
+  const defs = svgEl("defs");
+  ["lime", "ok", "bad", "dim"].forEach((tone) => {
+    const fill = tone === "lime" ? "#d6ff4a" : tone === "ok" ? "#8dffa8" : tone === "bad" ? "#ff5d3a" : "#8d987e";
+    const marker = svgEl("marker", {
+      id: "arrow-" + tone,
+      viewBox: "0 0 8 6",
+      refX: "8",
+      refY: "3",
+      markerWidth: "8",
+      markerHeight: "6",
+      orient: "auto",
+    });
+    marker.appendChild(svgEl("path", { d: "M0,0 L8,3 L0,6 Z", fill: fill }));
+    defs.appendChild(marker);
+  });
+  svg.appendChild(defs);
+
+  const serverH = blocks[blocks.length - 1].y + blocks[blocks.length - 1].h - blocks[0].y;
+  svg.appendChild(svgEl("rect", {
+    x: rightX, y: blocks[0].y, width: cardW, height: serverH, rx: "8",
+    fill: "#1b1f16", stroke: "#31382a",
+  }));
+  const serverTitle = svgEl("text", { x: rightX + 14, y: blocks[0].y + 22, fill: "#d6ff4a", "font-size": "14" });
+  serverTitle.textContent = "服务器";
+  svg.appendChild(serverTitle);
+  const serverSub = svgEl("text", { x: rightX + 72, y: blocks[0].y + 22, fill: "#8d987e", "font-size": "11" });
+  serverSub.textContent = clipText(overview && overview.control ? overview.control : "", 22);
+  svg.appendChild(serverSub);
+
+  const serverPorts = [];
+  blocks.forEach((block) => {
+    const client = block.client;
+    svg.appendChild(svgEl("rect", {
+      x: left, y: block.y, width: cardW, height: block.h, rx: "8",
+      fill: "#1b1f16", stroke: client.online ? "#3d4a28" : "#31382a",
+    }));
+    svg.appendChild(svgEl("circle", {
+      cx: left + 16, cy: block.y + 20, r: "4",
+      fill: client.online ? "#8dffa8" : "#8d987e",
+    }));
+    const name = svgEl("text", { x: left + 28, y: block.y + 24, fill: client.online ? "#edffb0" : "#8d987e", "font-size": "14" });
+    name.textContent = clipText(client.name, 16);
+    svg.appendChild(name);
+    const addr = svgEl("text", {
+      x: left + cardW - 12, y: block.y + 24, fill: "#8d987e", "font-size": "11", "text-anchor": "end",
+    });
+    addr.textContent = client.online ? "在线" : "离线";
+    svg.appendChild(addr);
+
+    if (!client.maps.length) {
+      const py = block.y + headH + 16;
+      const hint = svgEl("text", { x: left + 14, y: py + 4, fill: "#8d987e", "font-size": "12" });
+      hint.textContent = "没有端口映射";
+      svg.appendChild(hint);
+      drawMapLine(svg, left + cardW, rightX, py, {
+        reverse: true,
+        tone: "dim",
+        live: false,
+        offline: false,
+        mid: "控制通道",
+        title: client.name + " 已连上服务器，还没有端口映射",
+      });
+      return;
+    }
+
+    let rowTop = block.y + headH;
+    client.maps.forEach((m) => {
+      const py = rowTop + 16;
+      rowTop += m.last_error ? 48 : 32;
+      const clientPort = m.reverse ? m.bind : m.target;
+      const serverPort = m.reverse ? m.target : m.bind;
+      const offline = !client.online;
+      const side = faultSide(m);
+      const live = !offline && !side && Number(m.active) > 0;
+      const tone = side ? "bad" : offline ? "dim" : live ? "lime" : "ok";
+      const portFill = (bad) => bad ? "#ff5d3a" : offline ? "#8d987e" : "#edffb0";
+      const ctext = svgEl("text", {
+        x: left + cardW - (side === "client" ? 30 : 12),
+        y: py + 4,
+        fill: portFill(side === "client"),
+        "font-size": "12",
+        "text-anchor": "end",
+      });
+      ctext.textContent = clipText(clientPort, 26);
+      svg.appendChild(ctext);
+      const stext = svgEl("text", {
+        x: rightX + (side === "server" ? 28 : 12),
+        y: py + 4,
+        fill: portFill(side === "server"),
+        "font-size": "12",
+      });
+      stext.textContent = clipText(serverPort, 26);
+      svg.appendChild(stext);
+      if (side === "client") drawFault(svg, left + cardW - 14, py, m.last_error, "end", left + cardW - 30);
+      if (side === "server") drawFault(svg, rightX + 14, py, m.last_error, "start", rightX + 28);
+      serverPorts.push({ y: py, role: m.reverse ? "out" : "in", key: endpointKey(serverPort), label: serverPort });
+      const flow = m.reverse
+        ? (client.name + " 监听 " + m.bind + "，数据包经隧道到服务器，再连接 " + m.target)
+        : ("外面的连接进入服务器 " + m.bind + "，数据包经隧道到 " + client.name + "，再连接 " + m.target);
+      drawMapLine(svg, left + cardW, rightX, py, {
+        reverse: !!m.reverse,
+        tone: tone,
+        live: live,
+        offline: offline,
+        mid: m.reverse ? "反向" : "正向",
+        title: flow + (m.last_error ? "。" + m.last_error : "") + "。当前 " + (m.active || 0) + " 条连接，" + bytes(m.bytes_in) + " → " + bytes(m.bytes_out),
+      });
+    });
+  });
+  drawServerJoins(svg, serverPorts, rightX + cardW);
+  box.replaceChildren(svg);
+}
+
+function faultSide(m) {
+  const msg = String(m.last_error || "");
+  if (!msg) return "";
+  if (m.reverse) {
+    if (msg.indexOf("127.0.0.1") >= 0) return "server";
+    if (msg.indexOf("Connection refused") >= 0 || msg.indexOf("os error 111") >= 0) return "server";
+    return "client";
+  }
+  if (msg.indexOf("Address already in use") >= 0 || msg.indexOf("os error 98") >= 0) return "server";
+  return "client";
+}
+
+function drawFault(svg, cx, cy, message, anchor, textX) {
+  const g = svgEl("g", { style: "cursor:help" });
+  g.appendChild(svgEl("circle", { cx: cx, cy: cy, r: "7", fill: "#ff5d3a" }));
+  const mark = svgEl("text", {
+    x: cx, y: cy + 4, fill: "#1b140c", "font-size": "12", "font-weight": "700", "text-anchor": "middle",
+  });
+  mark.textContent = "!";
+  g.appendChild(mark);
+  const tip = svgEl("title");
+  tip.textContent = message;
+  g.appendChild(tip);
+  svg.appendChild(g);
+  const err = svgEl("text", {
+    x: textX, y: cy + 18, fill: "#ff5d3a", "font-size": "11", "text-anchor": anchor,
+  });
+  err.textContent = clipText(message, 32);
+  const errTip = svgEl("title");
+  errTip.textContent = message;
+  err.appendChild(errTip);
+  svg.appendChild(err);
+}
+
+function endpointKey(addr) {
+  const text = String(addr || "");
+  const cut = text.lastIndexOf(":");
+  if (cut <= 0) return text;
+  const host = text.slice(0, cut);
+  const port = text.slice(cut + 1);
+  if (host === "0.0.0.0") return "127.0.0.1:" + port;
+  return host + ":" + port;
+}
+
+function drawServerJoins(svg, ports, cardRight) {
+  const groups = new Map();
+  ports.forEach((p) => {
+    if (!groups.has(p.key)) groups.set(p.key, []);
+    groups.get(p.key).push(p);
+  });
+  let lane = 0;
+  groups.forEach((rows, key) => {
+    const ins = rows.filter((r) => r.role === "in");
+    const outs = rows.filter((r) => r.role === "out");
+    if (!ins.length || !outs.length) return;
+    const x = cardRight + 18 + lane * 14;
+    const ys = rows.map((r) => r.y);
+    const top = Math.min.apply(null, ys);
+    const bottom = Math.max.apply(null, ys);
+    const spine = svgEl("path", {
+      d: "M " + x + " " + top + " L " + x + " " + bottom,
+      fill: "none",
+      stroke: "#d6ff4a",
+      "stroke-width": "1.4",
+    });
+    const title = svgEl("title");
+    title.textContent = key + " 上，反向拨出和正向监听是同一个端口，流量在服务器上接上";
+    spine.appendChild(title);
+    svg.appendChild(spine);
+    rows.forEach((r) => {
+      const toward = r.role === "in";
+      const tick = svgEl("path", {
+        d: toward
+          ? ("M " + x + " " + r.y + " L " + cardRight + " " + r.y)
+          : ("M " + cardRight + " " + r.y + " L " + x + " " + r.y),
+        fill: "none",
+        stroke: "#d6ff4a",
+        "stroke-width": "1.4",
+      });
+      if (toward) tick.setAttribute("marker-end", "url(#arrow-lime)");
+      svg.appendChild(tick);
+    });
+    lane += 1;
+  });
+}
+
+function drawMapLine(svg, xClient, xServer, y, opt) {
+  const fromX = opt.reverse ? xClient : xServer;
+  const toX = opt.reverse ? xServer : xClient;
+  const bend = (toX - fromX) * 0.45;
+  const path = svgEl("path", {
+    d: "M " + fromX + " " + y + " C " + (fromX + bend) + " " + y + ", " + (toX - bend) + " " + y + ", " + toX + " " + y,
+    fill: "none",
+    stroke: opt.tone === "bad" ? "#ff5d3a" : opt.tone === "dim" ? "#8d987e" : opt.tone === "lime" ? "#d6ff4a" : "#8dffa8",
+    "stroke-width": "1.6",
+    "marker-end": "url(#arrow-" + opt.tone + ")",
+  });
+  if (opt.live) path.setAttribute("class", "map-line-live");
+  else if (opt.offline || opt.tone === "dim") path.setAttribute("stroke-dasharray", "4 6");
+  const title = svgEl("title");
+  title.textContent = opt.title;
+  path.appendChild(title);
+  svg.appendChild(path);
+  const label = svgEl("text", {
+    x: (xClient + xServer) / 2,
+    y: y - 7,
+    fill: "#8d987e",
+    "font-size": "11",
+    "text-anchor": "middle",
+  });
+  label.textContent = opt.mid;
+  svg.appendChild(label);
+}
+
 function el(tag, text, cls) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -425,18 +854,26 @@ function el(tag, text, cls) {
   return n;
 }
 
+function portCell(addr, fault, message) {
+  const td = document.createElement("td");
+  td.appendChild(document.createTextNode(addr));
+  if (fault && message) td.appendChild(el("span", message, "port-err"));
+  return td;
+}
+
 async function refresh() {
-  const [ov, cls, maps, ev] = await Promise.all([
+  const [ov, cls, maps, ev, bans] = await Promise.all([
     api("/api/overview"),
     api("/api/clients"),
     api("/api/mappings"),
     api("/api/events"),
+    api("/api/bans"),
   ]);
   $("n-clients").textContent = ov.clients;
   $("n-maps").textContent = ov.mappings;
   $("n-active").textContent = ov.active;
   $("n-bytes").textContent = bytes(ov.bytes_in) + " / " + bytes(ov.bytes_out);
-  $("ov-control").textContent = ov.control + "    客户端 --server 使用的端口";
+  $("ov-control").textContent = ov.control + "    客户端 --server 使用的端口，省略时是 gzfjsoft.com:6100";
   $("ov-data").textContent = ov.data + "    客户端自动连接，不用写在命令里";
   $("ov-web").textContent = ov.web;
   $("ov-io").textContent = ov.io;
@@ -465,58 +902,77 @@ async function refresh() {
   tb.replaceChildren();
   const rows = maps.mappings || [];
   $("maps-empty").classList.toggle("hidden", rows.length > 0);
+  const grouped = new Map();
   rows.forEach((m) => {
+    if (!grouped.has(m.client_name)) grouped.set(m.client_name, []);
+    grouped.get(m.client_name).push(m);
+  });
+  const names = [...grouped.keys()].sort((a, b) => {
+    const ao = grouped.get(a).some((m) => m.client_online);
+    const bo = grouped.get(b).some((m) => m.client_online);
+    if (ao !== bo) return ao ? -1 : 1;
+    return a.localeCompare(b);
+  });
+  names.forEach((name) => {
+    const mapsOf = grouped.get(name).slice().sort((a, b) => a.id - b.id);
+    const online = mapsOf.some((m) => m.client_online);
+    const head = document.createElement("tr");
+    head.className = "group";
+    const label = document.createElement("td");
+    label.colSpan = 8;
+    label.appendChild(document.createTextNode(name + "  "));
+    label.appendChild(el("span", online ? "在线" : "离线", online ? "ok" : "warn"));
+    head.appendChild(label);
+    tb.appendChild(head);
+    mapsOf.forEach((m) => {
     const tr = document.createElement("tr");
-    const status = m.last_error ? m.last_error : (m.client_online ? "正常" : "客户端不在线");
+    const side = faultSide(m);
+    const status = m.last_error ? "异常" : (m.client_online ? "正常" : "客户端不在线");
     const clsName = m.last_error ? "bad" : (m.client_online ? "ok" : "warn");
     [
       String(m.id),
-      m.client_name,
+      m.reverse ? "反向" : "正向",
       String(m.active) + " / " + String(m.accepts),
       bytes(m.bytes_in) + " → " + bytes(m.bytes_out),
     ].forEach((t) => tr.appendChild(el("td", t)));
-    const bindTd = document.createElement("td");
-    const bindIn = document.createElement("input");
-    bindIn.value = m.bind;
-    bindTd.appendChild(bindIn);
-    tr.appendChild(bindTd);
-    const targetTd = document.createElement("td");
-    const targetIn = document.createElement("input");
-    targetIn.value = m.target;
-    targetTd.appendChild(targetIn);
-    tr.appendChild(targetTd);
+    const bindFault = m.reverse ? side === "client" : side === "server";
+    const targetFault = m.reverse ? side === "server" : side === "client";
+    tr.appendChild(portCell(m.bind, bindFault, m.last_error));
+    tr.appendChild(portCell(m.target, targetFault, m.last_error));
     tr.appendChild(el("td", status, clsName));
     const td = document.createElement("td");
-    const save = el("button", "保存");
-    save.type = "button";
-    save.onclick = async () => {
-      $("form-err").textContent = "";
-      try {
-        const out = await api("/api/mappings/" + m.id, {
-          method: "PUT",
-          body: { bind: bindIn.value.trim(), target: targetIn.value.trim() },
-        });
-        if (out.warning) $("form-err").textContent = out.warning;
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const edit = el("button", "修改");
+    edit.type = "button";
+    edit.onclick = () => openMapEdit(m);
+    const close = el("button", "关闭", "danger");
+    close.type = "button";
+    close.onclick = () => confirmDialog({
+      title: "关闭映射",
+      text: "关闭 " + m.bind + " ？",
+      ok: "关闭",
+      danger: true,
+      action: async () => {
+        await api("/api/mappings/" + m.id, { method: "DELETE" });
         await refresh();
-      } catch (e) { $("form-err").textContent = e.message; }
-    };
-    td.appendChild(save);
-    const b = el("button", "关闭", "danger");
-    b.type = "button";
-    b.onclick = async () => {
-      if (!confirm("关闭 " + m.bind + " ?")) return;
-      try { await api("/api/mappings/" + m.id, { method: "DELETE" }); await refresh(); }
-      catch (e) { $("form-err").textContent = e.message; }
-    };
-    td.appendChild(b);
+      },
+    });
+    actions.appendChild(edit);
+    actions.appendChild(close);
+    td.appendChild(actions);
     tr.appendChild(td);
     tb.appendChild(tr);
+    });
   });
+  renderMapGraph(cls.clients || [], rows, ov);
 
   const ul = $("events");
   ul.replaceChildren();
   const events = ev.events || [];
   $("events-empty").classList.toggle("hidden", events.length > 0);
+  renderBans(bans.limits || []);
+
   events.slice(0, 40).forEach((e) => {
     const li = document.createElement("li");
     li.appendChild(el("span", when(e.ts_ms) + "  ", "when"));
@@ -526,45 +982,156 @@ async function refresh() {
   });
 }
 
+$("login-btn").onclick = () => {
+  $("login-err").textContent = "";
+  $("key").value = "";
+  openDialog("dlg-login");
+  $("key").focus();
+};
+
 $("enter").onclick = async () => {
   sessionStorage.setItem(store, $("key").value.trim());
-  $("key").value = "";
   $("login-err").textContent = "";
   try {
     await api("/api/ping");
+    $("key").value = "";
+    $("dlg-login").close();
     showAuth(true);
-    selectTab(sessionStorage.getItem(tabStore) || "overview");
+    selectTab("overview");
     await refresh();
   } catch (e) {
+    sessionStorage.removeItem(store);
     $("login-err").textContent = e.message;
+    if (!$("dlg-login").open) openDialog("dlg-login");
   }
+};
+
+$("backup-down").onclick = async () => {
+  $("backup-err").textContent = "";
+  $("backup-ok").textContent = "";
+  try {
+    const data = await api("/api/backup");
+    const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "punch-backup.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    $("backup-ok").textContent = "已开始下载 punch-backup.json";
+  } catch (e) { $("backup-err").textContent = e.message; }
+};
+$("backup-up").onclick = () => $("backup-file").click();
+$("backup-file").onchange = async () => {
+  const file = $("backup-file").files && $("backup-file").files[0];
+  $("backup-file").value = "";
+  if (!file) return;
+  let body;
+  try { body = JSON.parse(await file.text()); }
+  catch (e) {
+    $("backup-err").textContent = "文件不是 JSON";
+    return;
+  }
+  confirmDialog({
+    title: "上传配置",
+    text: "用 " + file.name + " 替换当前全部客户端和端口映射？",
+    ok: "替换",
+    danger: true,
+    action: async () => {
+      $("backup-err").textContent = "";
+      $("backup-ok").textContent = "";
+      const out = await api("/api/backup", { method: "POST", body: body });
+      const warns = (out.warnings || []).filter(Boolean);
+      $("backup-ok").textContent = warns.length ? ("已替换。" + warns.join("；")) : "已替换全部客户端和端口映射";
+      await refresh();
+    },
+  });
 };
 
 $("logout").onclick = () => {
   sessionStorage.removeItem(store);
+  closeDialogs();
   showAuth(false);
   selectTab("guide");
 };
 
-$("create").onclick = async () => {
+function syncMapDir() {
+  const reverse = $("map-dir").value === "reverse";
+  $("bind-label").textContent = reverse ? "客户端监听" : "服务端监听";
+  $("target-label").textContent = reverse ? "服务端 127.0.0.1 端口" : "客户端去连接的地址";
+  $("target").classList.toggle("hidden", reverse);
+  $("reverse-port").classList.toggle("hidden", !reverse);
+}
+$("map-dir").onchange = syncMapDir;
+
+function openMapCreate() {
+  $("dlg-map").dataset.mode = "create";
+  $("map-title").textContent = "新建映射";
+  $("map-save").textContent = "创建";
+  $("map-create-fields").classList.remove("hidden");
+  $("map-edit-fields").classList.add("hidden");
   $("form-err").textContent = "";
-  const name = $("client").value;
-  if (!name) { $("form-err").textContent = "先在「账号」里添加客户端"; return; }
+  $("bind-port").value = "";
+  $("target").value = "";
+  $("reverse-port").value = "";
+  $("map-dir").value = "forward";
+  syncMapDir();
+  openDialog("dlg-map");
+}
+
+function openMapEdit(m) {
+  $("dlg-map").dataset.mode = "edit";
+  $("dlg-map").dataset.id = String(m.id);
+  $("map-title").textContent = "修改映射";
+  $("map-save").textContent = "保存";
+  $("map-create-fields").classList.add("hidden");
+  $("map-edit-fields").classList.remove("hidden");
+  $("map-edit-meta").textContent = m.client_name + " · " + (m.reverse ? "反向" : "正向") + " · id " + m.id;
+  $("edit-bind").value = m.bind;
+  $("edit-target").value = m.target;
+  $("form-err").textContent = "";
+  openDialog("dlg-map");
+  $("edit-bind").focus();
+}
+
+$("open-map").onclick = openMapCreate;
+
+$("map-save").onclick = async () => {
+  $("form-err").textContent = "";
+  const dlg = $("dlg-map");
   try {
-    const out = await api("/api/mappings", {
-      method: "POST",
-      body: {
-        client_name: name,
-        bind: $("bind-ip").value + ":" + $("bind-port").value.trim(),
-        target: $("target").value.trim(),
-      },
-    });
-    if (out.warning) $("form-err").textContent = out.warning;
-    $("target").value = "";
+    if (dlg.dataset.mode === "edit") {
+      await api("/api/mappings/" + dlg.dataset.id, {
+        method: "PUT",
+        body: { bind: $("edit-bind").value.trim(), target: $("edit-target").value.trim() },
+      });
+    } else {
+      const name = $("client").value;
+      if (!name) { $("form-err").textContent = "先在「账号」里添加客户端"; return; }
+      const reverse = $("map-dir").value === "reverse";
+      const target = reverse ? ("127.0.0.1:" + $("reverse-port").value.trim()) : $("target").value.trim();
+      await api("/api/mappings", {
+        method: "POST",
+        body: {
+          client_name: name,
+          bind: $("bind-ip").value + ":" + $("bind-port").value.trim(),
+          target: target,
+          reverse: reverse,
+        },
+      });
+    }
+    dlg.close();
     await refresh();
   } catch (e) {
     $("form-err").textContent = e.message;
   }
+};
+
+$("open-key").onclick = () => {
+  $("key-err").textContent = "";
+  $("new-key").value = "";
+  $("new-key-2").value = "";
+  openDialog("dlg-key");
+  $("new-key").focus();
 };
 
 $("save-key").onclick = async () => {
@@ -579,11 +1146,43 @@ $("save-key").onclick = async () => {
     sessionStorage.setItem(store, a);
     $("new-key").value = "";
     $("new-key-2").value = "";
+    $("dlg-key").close();
     $("key-ok").textContent = "已写入配置并立即生效。请自行保管新密钥，页面不会再显示它。";
   } catch (e) {
     $("key-err").textContent = e.message;
   }
 };
+
+function renderBans(rows) {
+  const tb = $("bans");
+  tb.replaceChildren();
+  $("bans-empty").classList.toggle("hidden", rows.length > 0);
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", row.ip));
+    tr.appendChild(el("td", String(row.fails)));
+    tr.appendChild(el("td", String(row.admin_fails)));
+    let status = "计数中";
+    if (row.banned) status = "已拉黑";
+    else if (row.delayed) status = "暂停至 " + when(row.cooldown_until_ms);
+    tr.appendChild(el("td", status, row.banned ? "bad" : (row.delayed ? "warn" : "")));
+    const td = document.createElement("td");
+    const b = el("button", "解除");
+    b.type = "button";
+    b.onclick = () => confirmDialog({
+      title: "解除限制",
+      text: "解除 " + row.ip + " 的暂停或拉黑？",
+      ok: "解除",
+      action: async () => {
+        await api("/api/bans", { method: "DELETE", body: { ip: row.ip } });
+        await refresh();
+      },
+    });
+    td.appendChild(b);
+    tr.appendChild(td);
+    tb.appendChild(tr);
+  });
+}
 
 function renderAccounts(rows) {
   const tb = $("accounts");
@@ -592,86 +1191,107 @@ function renderAccounts(rows) {
   rows.forEach((c) => {
     const tr = document.createElement("tr");
     tr.appendChild(el("td", c.name));
-    const secretTd = document.createElement("td");
-    const secretIn = document.createElement("input");
-    secretIn.value = c.secret || "";
-    secretIn.spellcheck = false;
-    secretTd.appendChild(secretIn);
-    tr.appendChild(secretTd);
-    const allowTd = document.createElement("td");
-    const allow = el("button", c.allow_maps ? "允许" : "不允许");
-    allow.type = "button";
-    allow.onclick = async () => {
-      $("acc-err").textContent = "";
-      try {
-        await api("/api/clients/" + encodeURIComponent(c.name), {
-          method: "PUT",
-          body: { allow_maps: !c.allow_maps },
-        });
-        await refresh();
-      } catch (e) { $("acc-err").textContent = e.message; }
-    };
-    allowTd.appendChild(allow);
-    tr.appendChild(allowTd);
+    tr.appendChild(el("td", c.secret || ""));
+    tr.appendChild(el("td", c.allow_maps ? "允许" : "不允许"));
     tr.appendChild(el("td", c.online ? "在线" : "离线", c.online ? "ok" : "warn"));
     const td = document.createElement("td");
-    const save = el("button", "保存 secret");
-    save.type = "button";
-    save.onclick = async () => {
-      $("acc-err").textContent = "";
-      try {
-        await api("/api/clients/" + encodeURIComponent(c.name), {
-          method: "PUT",
-          body: { secret: secretIn.value.trim() },
-        });
-        await refresh();
-      } catch (e) { $("acc-err").textContent = e.message; }
-    };
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const edit = el("button", "修改");
+    edit.type = "button";
+    edit.onclick = () => openAccountEdit(c);
     const del = el("button", "删除", "danger");
     del.type = "button";
-    del.onclick = async () => {
-      if (!confirm("删除客户端 " + c.name + " 和它的映射?")) return;
-      $("acc-err").textContent = "";
-      try {
+    del.onclick = () => confirmDialog({
+      title: "删除客户端",
+      text: "删除客户端 " + c.name + " 和它的映射？",
+      ok: "删除",
+      danger: true,
+      action: async () => {
         await api("/api/clients/" + encodeURIComponent(c.name), { method: "DELETE" });
         await refresh();
-      } catch (e) { $("acc-err").textContent = e.message; }
-    };
-    td.appendChild(save);
-    td.appendChild(del);
+      },
+    });
+    actions.appendChild(edit);
+    actions.appendChild(del);
+    td.appendChild(actions);
     tr.appendChild(td);
     tb.appendChild(tr);
   });
 }
 
-$("acc-create").onclick = async () => {
+function openAccountCreate() {
+  const dlg = $("dlg-account");
+  dlg.dataset.mode = "create";
+  $("acc-title").textContent = "新建客户端";
+  $("acc-save").textContent = "创建";
+  $("acc-name").disabled = false;
+  $("acc-name").value = "";
+  $("acc-secret").value = "";
+  $("acc-secret").placeholder = "留空则自动生成";
+  $("acc-allow").checked = false;
   $("acc-err").textContent = "";
+  openDialog("dlg-account");
+  $("acc-name").focus();
+}
+
+function openAccountEdit(c) {
+  const dlg = $("dlg-account");
+  dlg.dataset.mode = "edit";
+  dlg.dataset.name = c.name;
+  $("acc-title").textContent = "修改客户端";
+  $("acc-save").textContent = "保存";
+  $("acc-name").disabled = true;
+  $("acc-name").value = c.name;
+  $("acc-secret").value = c.secret || "";
+  $("acc-secret").placeholder = "";
+  $("acc-allow").checked = !!c.allow_maps;
+  $("acc-err").textContent = "";
+  openDialog("dlg-account");
+  $("acc-secret").focus();
+}
+
+$("open-account").onclick = openAccountCreate;
+
+$("acc-save").onclick = async () => {
+  $("acc-err").textContent = "";
+  const dlg = $("dlg-account");
   const name = $("acc-name").value.trim();
   if (!name) { $("acc-err").textContent = "需要名字"; return; }
-  const body = { name: name, allow_maps: $("acc-allow").checked };
-  const secret = $("acc-secret").value.trim();
-  if (secret) body.secret = secret;
   try {
-    await api("/api/clients", { method: "POST", body: body });
-    $("acc-name").value = "";
-    $("acc-secret").value = "";
-    $("acc-allow").checked = false;
+    if (dlg.dataset.mode === "edit") {
+      await api("/api/clients/" + encodeURIComponent(dlg.dataset.name), {
+        method: "PUT",
+        body: { secret: $("acc-secret").value.trim(), allow_maps: $("acc-allow").checked },
+      });
+    } else {
+      const body = { name: name, allow_maps: $("acc-allow").checked };
+      const secret = $("acc-secret").value.trim();
+      if (secret) body.secret = secret;
+      await api("/api/clients", { method: "POST", body: body });
+    }
+    dlg.close();
     await refresh();
   } catch (e) { $("acc-err").textContent = e.message; }
 };
 
-$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("enter").click(); });
-$("new-key-2").addEventListener("keydown", (e) => { if (e.key === "Enter") $("save-key").click(); });
-
-if (key()) showAuth(true);
-selectTab(sessionStorage.getItem(tabStore) || "guide");
-if (key()) {
-  refresh().catch((e) => {
-    showAuth(false);
-    $("login-err").textContent = e.message;
-    selectTab(sessionStorage.getItem(tabStore) || "guide");
+document.querySelectorAll("[data-close]").forEach((b) => {
+  b.onclick = () => b.closest("dialog").close();
+});
+document.querySelectorAll("dialog").forEach((d) => {
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.querySelectorAll("input").forEach((input) => {
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const primary = d.querySelector("button.primary");
+      if (primary) primary.click();
+    });
   });
-}
+});
+
+showAuth(!!key());
+selectTab(key() ? (sessionStorage.getItem(tabStore) || "overview") : "guide");
+if (key()) refresh().catch(() => {});
 setInterval(() => {
   if (key()) refresh().catch(() => {});
 }, 2000);
