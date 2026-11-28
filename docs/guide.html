@@ -235,7 +235,7 @@ punch client --server 127.0.0.1:6100 -s &lt;secret&gt;</code></pre>
   <pre><code>systemctl status punch
 journalctl -u punch -n 40 --no-pager
 systemctl restart punch</code></pre>
-  <p>公网这台的单元是 <code>punch.service</code>。工作目录 <code>/var/local/punch</code>，进程是 <code>/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml</code>。yaml 里的端口是控制 <code>6100</code>、数据 <code>6101</code>、管理页 <code>6102</code>。改端口先改 yaml 再重启。客户端名册是旁边的 <code>punch-clients.json</code>，拉黑记录是 <code>punch-guard.json</code>。Windows 下载包不能启动服务端。</p>
+  <p>公网这台的单元是 <code>punch.service</code>。域名是 <code>flopscloud.cn</code>，客户端默认连 <code>flopscloud.cn:6100</code>。管理页也可以从 <code>https://punch.flopscloud.cn/</code> 打开，<code>https://puch.flopscloud.cn/</code> 是同一个页面。工作目录 <code>/var/local/punch</code>，进程是 <code>/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml</code>。yaml 里的端口是控制 <code>6100</code>、数据 <code>6101</code>、管理页 <code>6102</code>。改端口先改 yaml 再重启。客户端名册是旁边的 <code>punch-clients.json</code>，拉黑记录是 <code>punch-guard.json</code>。Windows 下载包不能启动服务端。</p>
   <pre><code>punch server black list -c /var/local/punch/punch-server.yaml
 punch server black rm 192.168.1.1 -c /var/local/punch/punch-server.yaml</code></pre>
 
@@ -319,7 +319,7 @@ pool:
   <table>
     <thead><tr><th>参数</th><th>作用</th></tr></thead>
     <tbody>
-      <tr><td><code>--server HOST:PORT</code></td><td>服务端控制地址。可以是 IP，也可以是能解析的域名。省略时是 <code>gzfjsoft.com:6100</code>。</td></tr>
+      <tr><td><code>--server HOST:PORT</code></td><td>服务端控制地址。可以是 IP，也可以是能解析的域名。省略时是 <code>flopscloud.cn:6100</code>。</td></tr>
       <tr><td><code>-s, --secret SECRET</code></td><td>管理页给这个客户端分配的 secret。8 到 128 个字符。同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出，原来的继续听端口。</td></tr>
       <tr><td><code>--bench ADDR</code></td><td>在客户端开一个明文 HTTP，用来压测隧道。</td></tr>
       <tr><td><code>--expose-bench BIND</code></td><td>把上面的 HTTP 映射到服务端的 BIND。需要同时写 <code>--bench</code>，并且这个客户端要被允许自己改映射。</td></tr>

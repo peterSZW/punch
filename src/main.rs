@@ -16,7 +16,7 @@ use punch::relay::io_mode;
 use punch::server;
 use punch::util;
 
-const DEFAULT_SERVER: &str = "gzfjsoft.com:6100";
+const DEFAULT_SERVER: &str = "flopscloud.cn:6100";
 
 fn built_at() -> &'static str {
     env!("PUNCH_BUILD_TIME")
@@ -382,7 +382,7 @@ fn take_val(args: &[String], i: &mut usize, flag: &str, inline: Option<String>) 
 }
 
 fn short_help() -> &'static str {
-    "用法: punch server [-c punch-server.yaml] | punch client -s SECRET [--server gzfjsoft.com:6100] | punch map list"
+    "用法: punch server [-c punch-server.yaml] | punch client -s SECRET [--server flopscloud.cn:6100] | punch map list"
 }
 
 fn print_help() {
@@ -443,7 +443,7 @@ fn print_client_help() {
         r#"  punch client -s SECRET [--server HOST:PORT] [选项]
 
   -s, --secret SECRET        管理页给这个客户端分配的 secret
-      --server HOST:PORT     服务端控制端口，默认 gzfjsoft.com:6100
+      --server HOST:PORT     服务端控制端口，默认 flopscloud.cn:6100
   --bench ADDR               在客户端开一个 HTTP，用来压测隧道
                              GET /bench?size=1048576
                              POST /bench
@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn client_short_secret_overrides_default_server() {
-        assert_eq!(super::DEFAULT_SERVER, "gzfjsoft.com:6100");
+        assert_eq!(super::DEFAULT_SERVER, "flopscloud.cn:6100");
         let opts = parse_client(vec![
             "-s".into(),
             "secret-0123456789".into(),

@@ -152,6 +152,64 @@
   dialog .row > input, dialog .row > select { width: auto; min-width: 0; }
   .dlg-actions { display: flex; gap: 8px; margin-top: 16px; }
   .dlg-actions button { flex: none; }
+  .flow { border: 1px solid var(--line); background: var(--bg-2); padding: 12px 14px 14px; margin: 14px 0 22px; }
+  .flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .flow-bar button.on, .flow-steps button.on { color: var(--lime); border-color: var(--lime); }
+  .flow-bar .dim { font-size: 12px; margin-left: 6px; }
+  #flow-play { margin-left: auto; }
+  .flow-stage { overflow-x: auto; background: var(--bg-3); border: 1px solid var(--line); }
+  .flow-stage svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  .flow-cap { display: flex; gap: 12px; align-items: flex-start; min-height: 5em; margin-top: 10px; }
+  .flow-cap p { margin: 0; max-width: 78ch; }
+  .flow-n { flex: none; min-width: 3.4em; text-align: center; padding: 1px 6px; border: 1px solid var(--lime); color: var(--lime); }
+  .flow-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .flow-steps button { min-width: 32px; padding: 3px 6px; font-size: 12px; color: var(--dim); }
+  .flow-steps button.done { color: var(--text); }
+  .flow-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+  .flow-legend i { display: inline-block; width: 18px; height: 11px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid #4a5340; border-radius: 2px; }
+  .flow-legend .k-app { border-color: var(--lime); background: #232b16; }
+  .flow-legend .k-svc { border-color: #7fd4ff; background: #17242b; }
+  .flow-legend .k-tcp { border-color: #56682a; background: #1c230f; width: 26px; height: 9px; border-radius: 0; }
+  .flow-legend .k-port { border-color: var(--warn); width: 11px; border-radius: 50%; }
+  .flow-legend .k-req { border-color: var(--lime); background: var(--lime); width: 14px; }
+  .flow-legend .k-res { border-color: #7fd4ff; background: #7fd4ff; width: 14px; }
+  .fl-app-t, .fl-svc-t, .fl-term, .fl-port-t, .fl-pipe-t, .fl-card-t, .flow-n {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  .fl-zone { fill: rgba(231, 238, 220, 0.025); stroke: var(--line); stroke-dasharray: 5 6; }
+  .fl-zone-t { fill: var(--dim); font-size: 12px; stroke: none; }
+  .fl-wall { stroke: rgba(255, 93, 58, 0.55); fill: rgba(255, 93, 58, 0.08); }
+  .fl-no { fill: none; stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round; }
+  .fl-try { fill: none; stroke: var(--bad); stroke-width: 2; }
+  .fl-box, .fl-user { fill: var(--bg-2); stroke: #4a5340; stroke-width: 1.5; }
+  .fl-ico { fill: none; stroke: var(--dim); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .fl-title { fill: var(--text); font-size: 14px; font-weight: 650; }
+  .fl-sub { fill: var(--dim); font-size: 11px; font-weight: 400; }
+  .fl-app { fill: #232b16; stroke: var(--lime); stroke-width: 1.5; }
+  .fl-app.on { fill: #3d4d18; }
+  .fl-app-t { fill: var(--lime-2); font-size: 13px; font-weight: 700; }
+  .fl-svc { fill: #17242b; stroke: #7fd4ff; stroke-width: 1.5; }
+  .fl-svc.on { fill: #1f4152; }
+  .fl-svc-t { fill: #c9ecff; font-size: 13px; font-weight: 700; }
+  .fl-gear { fill: none; stroke: #7fd4ff; stroke-width: 2.2; }
+  .fl-term { fill: var(--dim); font-size: 12px; }
+  .fl-port { fill: var(--bg-3); stroke: var(--warn); stroke-width: 2; }
+  .fl-port.on { fill: var(--warn); }
+  .fl-port-t { fill: var(--warn); font-size: 11px; }
+  .fl-wire { fill: none; stroke: #5b6650; stroke-width: 1.5; stroke-dasharray: 3 4; }
+  .fl-pipe-a { stroke: #56682a; stroke-width: 22; }
+  .fl-pipe-b { stroke: #1c230f; stroke-width: 18; }
+  .fl-pipe-b.on { stroke: #33421a; }
+  .fl-pipe-t { fill: var(--lime); font-size: 11px; font-weight: 700; }
+  .fl-card { fill: var(--bg-3); stroke: var(--warn); }
+  .fl-card-t { fill: var(--warn); font-size: 12px; }
+  .fl-pkt.req { fill: var(--lime); }
+  .fl-pkt.res { fill: #7fd4ff; }
+  .fl-pkt-body { stroke: var(--bg); stroke-width: 1.5; }
+  .fl-pkt-flap { fill: none; stroke: var(--bg); stroke-width: 1.5; }
+  .fl-pkt-dot { display: none; fill: var(--text); }
+  .fl-pkt.dial .fl-pkt-dot { display: inline; }
+  .fl-pkt.dial .fl-pkt-body, .fl-pkt.dial .fl-pkt-flap { display: none; }
   .map-graph { overflow-x: auto; }
   .map-graph svg { display: block; width: 100%; height: auto; }
   .map-line-live { stroke-dasharray: 7 9; animation: map-dash 0.9s linear infinite; }
@@ -187,6 +245,35 @@
   <section data-pane="guide">
     <h1>下载并连上服务端</h1>
     <p class="lead">客户端装在要被访问的那台机器上，由它主动连出。管理员先在「账号」里建好客户端，再把 secret 交给那台机器。这个页面不会写出 secret。</p>
+    <h2>它怎么工作 · How it works</h2>
+    <div class="flow" id="flow">
+      <div class="flow-bar" id="flow-tabs">
+        <button type="button" data-scene="0">1 · 从公网访问内网的应用<span class="dim">Internet → private app</span></button>
+        <button type="button" data-scene="1">2 · 两台客户机互通<span class="dim">Client ↔ client</span></button>
+        <button type="button" id="flow-play">暂停 · Pause</button>
+      </div>
+      <div class="flow-stage">
+        <svg id="flow-svg" viewBox="0 0 1000 400" role="img" aria-label="punch 的数据流向动画 · Animation of how data flows through punch"></svg>
+      </div>
+      <div class="flow-steps" id="flow-steps"></div>
+      <div class="flow-cap">
+        <span class="flow-n" id="flow-n"></span>
+        <div>
+          <p id="flow-zh"></p>
+          <p id="flow-en" class="dim" lang="en"></p>
+        </div>
+      </div>
+      <div class="flow-legend">
+        <span><i></i>机器 · Machine</span>
+        <span><i class="k-app"></i>punch 程序 · punch program</span>
+        <span><i class="k-svc"></i>应用 · App</span>
+        <span><i class="k-tcp"></i>TCP 通道 · TCP channel</span>
+        <span><i class="k-port"></i>端口 · Port</span>
+        <span><i class="k-req"></i>请求数据包 · Request packet</span>
+        <span><i class="k-res"></i>结果数据包 · Response packet</span>
+      </div>
+    </div>
+    <h2>下载 · Download</h2>
     <div class="cards">
       <a href="/dl/punch-macos"><b>macOS</b><span>Apple 芯片。下载后执行 chmod +x。</span></a>
       <a href="/dl/punch-linux"><b>Linux x86_64</b><span>下载后执行 chmod +x。依赖系统的 libc 和 zlib。</span></a>
@@ -196,7 +283,7 @@
     <ol class="steps">
       <li>选和机器对应的文件。macOS 包不能在 Intel 芯片上跑，Windows 包不能用来启动服务端。</li>
       <li>把 <code>&lt;secret&gt;</code> 换成管理员给你的那一把，填在 <code>-s</code> 后面。<code>--secret</code> 是同一个参数。管理页的 api key 不能拿来连接。</li>
-      <li>不写 <code>--server</code> 时连 <code>gzfjsoft.com:6100</code>。要连别的控制通道时再写 <code>--server</code>。数据通道在握手之后自动建立。</li>
+      <li>不写 <code>--server</code> 时连 <code>flopscloud.cn:6100</code>。要连别的控制通道时再写 <code>--server</code>。数据通道在握手之后自动建立。</li>
       <li>同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出，原来的继续听端口。</li>
       <li>连接时不要带 <code>-m</code>。映射在管理页里改。被允许的客户端连上之后，可以用 <code>punch map</code> 自己改。</li>
     </ol>
@@ -214,7 +301,7 @@
       <li>客户端名册在配置旁边的 <code>punch-clients.json</code>，拉黑记录在 <code>punch-guard.json</code>。查看和删除拉黑用 <code>punch server black list -c 配置文件</code>、<code>punch server black rm IP -c 配置文件</code>。这两条只改黑名单，不启动服务端。服务开着时，文件一改就会重新读入。</li>
     </ol>
     <h2>这台服务端</h2>
-    <p>由 systemd 的 <code>punch.service</code> 开机拉起。工作目录是 <code>/var/local/punch</code>，配置是 <code>/var/local/punch/punch-server.yaml</code>，证书在同目录的 <code>certs/</code>。</p>
+    <p>由 systemd 的 <code>punch.service</code> 开机拉起。工作目录是 <code>/var/local/punch</code>，配置是 <code>/var/local/punch/punch-server.yaml</code>，证书在同目录的 <code>certs/</code>。客户端默认连 <code>flopscloud.cn:6100</code>。管理页也可以从 <code>https://punch.flopscloud.cn/</code> 打开，<code>https://puch.flopscloud.cn/</code> 是同一个页面。</p>
     <div class="cmd"><pre class="demo">systemctl status punch
 journalctl -u punch -n 40 --no-pager</pre></div>
     <div class="callout"><strong>进程。</strong><code>/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml</code>。当前端口写在 yaml 里：控制 <code>6100</code>，数据 <code>6101</code>，管理页 <code>6102</code>。改端口先改 yaml，再 <code>systemctl restart punch</code>。进程异常退出后会自动再拉起。</div>
@@ -432,7 +519,7 @@ const endpoint = location.hostname + ":" + punchPort;
 
 function clientCmd(bin) {
   var cmd = bin + " client";
-  if (endpoint !== "gzfjsoft.com:6100") cmd += " --server " + endpoint;
+  if (endpoint !== "flopscloud.cn:6100") cmd += " --server " + endpoint;
   return cmd + " -s <secret>";
 }
 
@@ -873,7 +960,7 @@ async function refresh() {
   $("n-maps").textContent = ov.mappings;
   $("n-active").textContent = ov.active;
   $("n-bytes").textContent = bytes(ov.bytes_in) + " / " + bytes(ov.bytes_out);
-  $("ov-control").textContent = ov.control + "    客户端 --server 使用的端口，省略时是 gzfjsoft.com:6100";
+  $("ov-control").textContent = ov.control + "    客户端 --server 使用的端口，省略时是 flopscloud.cn:6100";
   $("ov-data").textContent = ov.data + "    客户端自动连接，不用写在命令里";
   $("ov-web").textContent = ov.web;
   $("ov-io").textContent = ov.io;
@@ -1288,6 +1375,552 @@ document.querySelectorAll("dialog").forEach((d) => {
     });
   });
 });
+
+/* 说明页的动画。两幕，内联 SVG 加 requestAnimationFrame，不依赖外部库。 */
+(function () {
+  const svg = $("flow-svg");
+  const Y = 200;
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const win = (q, a, b) => clamp((q - a) / (b - a));
+  const ease = (v) => v * v * (3 - 2 * v);
+  /* 一个路径点。lit 是数据包从这一点走到下一点时要点亮的元素。 */
+  const P = (x, y, ...lit) => ({ x, y, lit });
+  const ICONS = {
+    server: "M2 2h16v7H2zM2 11h16v7H2zM5 5.5h2M5 14.5h2",
+    pc: "M2 3h16v11H2zM10 14v4M6 18h8",
+    user: "M10 2a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM3 19c0-4.4 3-7 7-7s7 2.6 7 7",
+  };
+
+  function add(parent, name, attrs, text) {
+    const n = svgEl(name, attrs);
+    if (text != null) n.textContent = text;
+    parent.appendChild(n);
+    return n;
+  }
+
+  function machine(g, x, y, w, h, icon, zh, en) {
+    const box = add(g, "g", {});
+    add(box, "rect", { x: x, y: y, width: w, height: h, rx: 10, class: "fl-box" });
+    add(box, "path", { d: ICONS[icon], class: "fl-ico", transform: "translate(" + (x + 14) + " " + (y + 12) + ")" });
+    const title = add(box, "text", { x: x + 42, y: y + 27, class: "fl-title" }, zh);
+    add(title, "tspan", { dx: 8, class: "fl-sub" }, en);
+    return box;
+  }
+
+  function pill(g, cx, w, cls, text) {
+    const box = add(g, "g", {});
+    const rect = add(box, "rect", { x: cx - w / 2, y: Y - 24, width: w, height: 48, rx: 8, class: cls });
+    add(box, "text", { x: cx, y: Y + 5, "text-anchor": "middle", class: cls + "-t" }, text);
+    return { box: box, rect: rect };
+  }
+
+  /* 处理数据的应用：左边有一个会转的齿轮。 */
+  function service(g, cx, w, text) {
+    const box = add(g, "g", {});
+    const rect = add(box, "rect", { x: cx - w / 2, y: Y - 24, width: w, height: 48, rx: 8, class: "fl-svc" });
+    const gx = cx - w / 2 + 22;
+    const gear = add(box, "g", { class: "fl-gear" });
+    add(gear, "circle", { cx: gx, cy: Y, r: 5.5 });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      add(gear, "line", {
+        x1: gx + 7 * Math.cos(a), y1: Y + 7 * Math.sin(a),
+        x2: gx + 10 * Math.cos(a), y2: Y + 10 * Math.sin(a),
+      });
+    }
+    add(box, "text", { x: gx + 17, y: Y + 5, class: "fl-svc-t" }, text);
+    return { box: box, rect: rect, gear: gear, gx: gx };
+  }
+
+  function port(g, x, y, wire, text, tx, ty, anchor) {
+    const box = add(g, "g", {});
+    if (wire) add(box, "path", { d: wire, class: "fl-wire" });
+    const dot = add(box, "circle", { cx: x, cy: y, r: 6, class: "fl-port" });
+    if (text) add(box, "text", { x: tx, y: ty, "text-anchor": anchor || "middle", class: "fl-port-t" }, text);
+    return { box: box, dot: dot };
+  }
+
+  /* TCP 通道。从 from 画到 to，所以先出现的一头是拨号的一方。 */
+  function pipe(g, from, to, tx) {
+    const len = Math.abs(to - from);
+    const a = add(g, "line", { x1: from, y1: Y, x2: to, y2: Y, class: "fl-pipe-a" });
+    const b = add(g, "line", { x1: from, y1: Y, x2: to, y2: Y, class: "fl-pipe-b" });
+    [a, b].forEach((n) => { n.style.strokeDasharray = len; n.style.strokeDashoffset = len; });
+    const tag = add(g, "text", { x: tx, y: Y - 18, "text-anchor": "middle", class: "fl-pipe-t" }, "TCP");
+    return { a: a, b: b, len: len, tag: tag };
+  }
+
+  /* 一堵砖墙，表示挡住外面连进来的防火墙。 */
+  function firewall(g, x, y, h, text) {
+    const box = add(g, "g", { class: "fl-wall" });
+    add(box, "rect", { x: x, y: y, width: 14, height: h });
+    for (let row = y + 11, k = 0; row < y + h; row += 11, k++) {
+      add(box, "path", { d: "M" + x + " " + row + "h14" + (k % 2 ? "M" + (x + 7) + " " + row + "v11" : "") });
+    }
+    add(box, "text", { x: x + 7, y: y - 10, "text-anchor": "middle", class: "fl-zone-t" }, text);
+    return box;
+  }
+
+  function card(g, cx, y, text) {
+    const box = add(g, "g", {});
+    const w = text.length * 7.4 + 28;
+    add(box, "rect", { x: cx - w / 2, y: y - 17, width: w, height: 26, rx: 13, class: "fl-card" });
+    add(box, "text", { x: cx, y: y, "text-anchor": "middle", class: "fl-card-t" }, text);
+    return box;
+  }
+
+  function packet(g) {
+    const box = add(g, "g", { class: "fl-pkt req" });
+    const inner = add(box, "g", {});
+    add(inner, "rect", { x: -11, y: -8, width: 22, height: 16, rx: 3, class: "fl-pkt-body" });
+    add(inner, "path", { d: "M-11 -7L0 2L11 -7", class: "fl-pkt-flap" });
+    add(inner, "circle", { r: 6, class: "fl-pkt-dot" });
+    box.style.opacity = 0;
+    return { box: box, inner: inner };
+  }
+
+  function curve(x0, y0, x1, y1, x2, y2, x3, y3, lit) {
+    const out = [];
+    for (let k = 1; k <= 10; k++) {
+      const t = k / 10;
+      const u = 1 - t;
+      out.push({
+        x: u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+        y: u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+        lit: lit,
+      });
+    }
+    return out;
+  }
+
+  /* 同一条路反过来走，点亮的元素跟着线段走。 */
+  function back(pts) {
+    const n = pts.length;
+    return pts.map((_, k) => {
+      const seg = pts[n - 2 - k];
+      return { x: pts[n - 1 - k].x, y: pts[n - 1 - k].y, lit: seg ? seg.lit : [] };
+    });
+  }
+
+  function measure(pts) {
+    const acc = [0];
+    for (let k = 1; k < pts.length; k++) {
+      acc.push(acc[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y));
+    }
+    return { pts: pts, acc: acc, total: acc[acc.length - 1] };
+  }
+
+  function along(m, q) {
+    const d = q * m.total;
+    let k = 1;
+    while (k < m.pts.length - 1 && m.acc[k] < d) k++;
+    const a = m.pts[k - 1];
+    const b = m.pts[k];
+    const f = (d - m.acc[k - 1]) / ((m.acc[k] - m.acc[k - 1]) || 1);
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, lit: a.lit };
+  }
+
+  /* 第一幕：用户从公网访问内网里的应用。 */
+  function sceneOne(g) {
+    const net = add(g, "g", {});
+    add(net, "rect", { x: 12, y: 34, width: 516, height: 330, rx: 12, class: "fl-zone" });
+    add(net, "text", { x: 28, y: 56, class: "fl-zone-t" }, "公网 · Internet");
+    const lan = add(g, "g", {});
+    add(lan, "rect", { x: 578, y: 34, width: 410, height: 330, rx: 12, class: "fl-zone" });
+    add(lan, "text", { x: 594, y: 56, class: "fl-zone-t" }, "内网 · Private network");
+    const wall = firewall(g, 546, 34, 330, "NAT · 防火墙 Firewall");
+    const no = add(g, "path", { d: "M498 118H528M533 113L543 123M543 113L533 123", class: "fl-no" });
+
+    const tube = pipe(g, 630, 490, 518);
+    const srv = machine(g, 200, 86, 290, 228, "server", "服务器", "Server");
+    const cli = machine(g, 630, 86, 350, 228, "pc", "客户机", "Client");
+    const ps = pill(g, 345, 150, "fl-app", "punch server");
+    const pc = pill(g, 730, 140, "fl-app", "punch client");
+    const app = service(g, 908, 104, "App");
+    const out = port(g, 490, Y, "M420 200H490", ":6100 · :6101", 484, 170, "end");
+    const pub = port(g, 200, Y, "M200 200H270", "0.0.0.0:8080", 192, 184, "end");
+    const dial = port(g, 630, Y, "M630 200H660");
+    const appIn = port(g, 856, Y, "M800 200H856", "127.0.0.1:80", 848, 170);
+    const tS = add(g, "text", { x: 220, y: 290, class: "fl-term" });
+    const tC = add(g, "text", { x: 650, y: 290, class: "fl-term" });
+    const user = add(g, "g", {});
+    add(user, "circle", { cx: 76, cy: Y, r: 30, class: "fl-user" });
+    add(user, "path", { d: ICONS.user, class: "fl-ico", transform: "translate(60 183) scale(1.6)" });
+    add(user, "text", { x: 76, y: 254, "text-anchor": "middle", class: "fl-title" }, "用户");
+    add(user, "text", { x: 76, y: 270, "text-anchor": "middle", class: "fl-sub" }, "User");
+    const rule = card(g, 553, 348, "Server 0.0.0.0:8080  →  Client 127.0.0.1:80");
+
+    const go = [
+      P(200, Y, pub.dot, ps.rect),
+      P(345, Y, ps.rect, out.dot),
+      P(490, Y, out.dot, tube.b, dial.dot),
+      P(630, Y, dial.dot, pc.rect),
+      P(730, Y, pc.rect, appIn.dot),
+      P(856, Y, appIn.dot, app.rect),
+      P(app.gx, Y),
+    ];
+    const home = back(go);
+    home[home.length - 1].lit = [pub.dot];
+    home.push(P(112, Y));
+
+    return [
+      {
+        ms: 2800,
+        zh: "服务器有公网地址。在它上面运行 punch server。",
+        en: "The server has a public address. Run punch server on it.",
+        show: [[net, 0, 0.2], [srv, 0, 0.2], [ps.box, 0.66, 0.82], [out.box, 0.8, 0.96]],
+        type: [[tS, "$ punch server", 0.22, 0.62]],
+      },
+      {
+        ms: 3400,
+        zh: "客户机在内网，外面的连接进不来。在它上面运行 punch client。",
+        en: "The client machine is in a private network. Incoming connections are blocked. Run punch client on it.",
+        show: [[lan, 0, 0.15], [wall, 0, 0.15], [cli, 0, 0.15], [app.box, 0.08, 0.22], [appIn.box, 0.08, 0.22],
+          [pc.box, 0.82, 0.94], [dial.box, 0.82, 0.94]],
+        blink: [[no, 0.2, 0.5]],
+        type: [[tC, "$ punch client -s <secret>", 0.5, 0.8]],
+      },
+      {
+        ms: 2600,
+        zh: "punch client 主动向外连到服务器，建立 TCP 通道。防火墙放行向外的连接。",
+        en: "punch client dials out to the server and opens a TCP channel. Firewalls allow outgoing connections.",
+        draw: [[tube.a, tube.len, 0.05, 0.7], [tube.b, tube.len, 0.05, 0.7]],
+        show: [[tube.tag, 0.65, 0.85]],
+        path: [P(630, Y, dial.dot, pc.rect), P(490, Y)],
+        span: [0.05, 0.7],
+        tone: "dial",
+        glow: [pc.rect, ps.rect],
+      },
+      {
+        ms: 2600,
+        zh: "服务器打开公网端口 8080，指向客户机上的应用 127.0.0.1:80。",
+        en: "The server opens public port 8080. It points to the app at 127.0.0.1:80 on the client machine.",
+        show: [[pub.box, 0, 0.25], [rule, 0.3, 0.55]],
+        glow: [pub.dot, appIn.dot],
+      },
+      {
+        ms: 1200,
+        rest: 700,
+        zh: "用户访问服务器的 8080 端口。",
+        en: "A user connects to port 8080 on the server.",
+        show: [[user, 0, 0.3]],
+        path: [P(112, Y, pub.dot), P(200, Y)],
+        span: [0.35, 1],
+      },
+      {
+        ms: 2000,
+        rest: 700,
+        zh: "punch server 把数据包送进 TCP 通道，punch client 再交给应用。",
+        en: "punch server sends the packet through the TCP channel. punch client hands it to the app.",
+        path: go,
+      },
+      {
+        ms: 1200,
+        rest: 500,
+        zh: "应用处理数据。",
+        en: "The app handles the request.",
+        cook: app,
+      },
+      {
+        ms: 2400,
+        zh: "结果沿原路返回：客户机 → 服务器 → 用户。",
+        en: "The response returns the same way: client machine → server → user.",
+        path: home,
+        tone: "res",
+      },
+    ];
+  }
+
+  /* 第二幕：客户机 2 反向监听，经服务器内部的 127.0.0.1 到客户机 1。 */
+  function sceneTwo(g) {
+    const w2 = firewall(g, 370, 44, 296, "防火墙 · Firewall");
+    const w1 = firewall(g, 616, 44, 296, "防火墙 · Firewall");
+    /* 客户机 2 直接去连客户机 1：出得去，到对面的防火墙被挡住。 */
+    const tryLen = 334;
+    const tryLine = add(g, "path", { d: "M280 70V52H596", class: "fl-try" });
+    tryLine.style.strokeDasharray = tryLen;
+    const tryNo = add(g, "path", { d: "M599 47L609 57M609 47L599 57", class: "fl-no" });
+    const t2 = pipe(g, 342, 412, 398);
+    const t1 = pipe(g, 658, 588, 602);
+    const c2 = machine(g, 12, 70, 330, 260, "pc", "客户机 2", "Client 2");
+    const srv = machine(g, 412, 70, 176, 260, "server", "服务器", "Server");
+    const c1 = machine(g, 658, 70, 330, 260, "pc", "客户机 1", "Client 1");
+    const app = pill(g, 76, 96, "fl-svc", "App");
+    const pc2 = pill(g, 250, 136, "fl-app", "punch client");
+    const ps = pill(g, 500, 140, "fl-app", "punch server");
+    const pc1 = pill(g, 750, 136, "fl-app", "punch client");
+    const db = service(g, 924, 96, "DB");
+    const listen = port(g, 182, Y, "M124 200H182", "127.0.0.1:7000", 153, 168);
+    const out2 = port(g, 342, Y, "M318 200H342");
+    const sL = port(g, 412, Y, "M412 200H430");
+    const sR = port(g, 588, Y, "M570 200H588");
+    const loop = port(g, 500, 140, "M470 176C470 150 480 140 500 140C520 140 530 150 530 176", "127.0.0.1:7000", 500, 126);
+    const in1 = port(g, 658, Y, "M658 200H682");
+    const dbIn = port(g, 876, Y, "M818 200H876", "127.0.0.1:3306", 847, 168);
+    const tC2 = add(g, "text", { x: 28, y: 306, class: "fl-term" });
+    const tS = add(g, "text", { x: 428, y: 306, class: "fl-term" });
+    const tC1 = add(g, "text", { x: 674, y: 306, class: "fl-term" });
+    const rule1 = card(g, 712, 362, "Server 127.0.0.1:7000  →  Client 1 127.0.0.1:3306");
+    const rule2 = card(g, 226, 362, "Client 2 127.0.0.1:7000  →  Server 127.0.0.1:7000");
+    const cmd = "$ punch client -s <secret>";
+
+    const a = [P(76, Y, app.rect), P(124, Y, listen.dot), P(182, Y, listen.dot, pc2.rect), P(250, Y)];
+    const b = [
+      P(250, Y, pc2.rect, out2.dot),
+      P(342, Y, out2.dot, t2.b, sL.dot),
+      P(412, Y, sL.dot, ps.rect),
+      P(470, Y, ps.rect, loop.dot),
+      P(470, 176, loop.dot),
+    ].concat(
+      curve(470, 176, 470, 150, 480, 140, 500, 140, [loop.dot]),
+      curve(500, 140, 520, 140, 530, 150, 530, 176, [loop.dot, ps.rect]),
+      [P(530, Y)]
+    );
+    const c = [
+      P(530, Y, ps.rect, sR.dot),
+      P(588, Y, sR.dot, t1.b, in1.dot),
+      P(658, Y, in1.dot, pc1.rect),
+      P(750, Y, pc1.rect, dbIn.dot),
+      P(876, Y, dbIn.dot, db.rect),
+      P(db.gx, Y),
+    ];
+
+    return [
+      {
+        ms: 3200,
+        zh: "两台客户机各自在防火墙后面。客户机 2 直接访问客户机 1，被防火墙挡住。反过来也一样。",
+        en: "Each client machine is behind its own firewall. Client 2 tries to reach client 1 directly and is blocked. The other direction is blocked too.",
+        show: [[srv, 0, 0.12], [c1, 0, 0.12], [c2, 0, 0.12], [w1, 0, 0.12], [w2, 0, 0.12],
+          [db.box, 0.05, 0.18], [dbIn.box, 0.05, 0.18], [app.box, 0.05, 0.18]],
+        trace: [[tryLine, tryLen, 0.3, 0.75]],
+        only: [[tryNo, 0.75, 0.82]],
+        path: [P(280, 70), P(280, 52), P(596, 52)],
+        span: [0.3, 0.75],
+        tone: "dial",
+      },
+      {
+        ms: 3200,
+        zh: "服务器运行 punch server。两台客户机各自运行 punch client，向外连到服务器。防火墙放行向外的连接。",
+        en: "The server runs punch server. Each client machine runs punch client and dials out to the server. Firewalls allow outgoing connections.",
+        show: [[ps.box, 0.25, 0.35], [sL.box, 0.25, 0.35], [sR.box, 0.25, 0.35],
+          [pc1.box, 0.55, 0.65], [in1.box, 0.55, 0.65], [pc2.box, 0.55, 0.65], [out2.box, 0.55, 0.65],
+          [t1.tag, 0.9, 1], [t2.tag, 0.9, 1]],
+        type: [[tS, "$ punch server", 0.05, 0.25], [tC1, cmd, 0.3, 0.55], [tC2, cmd, 0.3, 0.55]],
+        draw: [[t1.a, t1.len, 0.66, 0.92], [t1.b, t1.len, 0.66, 0.92], [t2.a, t2.len, 0.66, 0.92], [t2.b, t2.len, 0.66, 0.92]],
+      },
+      {
+        ms: 3200,
+        zh: "客户机 1：服务器只在内部的 127.0.0.1:7000 监听，指向客户机 1 的数据库 127.0.0.1:3306。公网访问不到这个端口。",
+        en: "Client 1: the server listens only on its internal 127.0.0.1:7000. It points to the database at 127.0.0.1:3306 on client 1. The internet cannot reach this port.",
+        show: [[loop.box, 0, 0.25], [rule1, 0.3, 0.55]],
+        glow: [loop.dot, dbIn.dot],
+      },
+      {
+        ms: 3200,
+        zh: "客户机 2：反向映射。punch client 在本机监听 127.0.0.1:7000，指向服务器的 127.0.0.1:7000。",
+        en: "Client 2: a reverse mapping. punch client listens on local 127.0.0.1:7000. It points to 127.0.0.1:7000 on the server.",
+        show: [[listen.box, 0, 0.25], [rule2, 0.3, 0.55]],
+        glow: [listen.dot, loop.dot],
+      },
+      {
+        ms: 1200,
+        rest: 700,
+        zh: "客户机 2 上的应用访问本机的 7000 端口。",
+        en: "An app on client 2 connects to local port 7000.",
+        path: a,
+        span: [0.1, 1],
+      },
+      {
+        ms: 2000,
+        rest: 700,
+        zh: "数据包经 TCP 通道到 punch server，再进入服务器内部的 127.0.0.1:7000。",
+        en: "The packet travels through the TCP channel to punch server, then enters 127.0.0.1:7000 inside the server.",
+        path: b,
+      },
+      {
+        ms: 1600,
+        rest: 700,
+        zh: "punch server 把它转进客户机 1 的 TCP 通道，punch client 交给数据库。",
+        en: "punch server forwards it into the TCP channel of client 1. punch client hands it to the database.",
+        path: c,
+      },
+      {
+        ms: 1200,
+        rest: 500,
+        zh: "数据库处理数据。",
+        en: "The database handles the request.",
+        cook: db,
+      },
+      {
+        ms: 3200,
+        zh: "结果沿原路返回到客户机 2 的应用。",
+        en: "The response returns the same way to the app on client 2.",
+        path: back(a.concat(b, c)),
+        tone: "res",
+      },
+    ];
+  }
+
+  const scenes = [sceneOne, sceneTwo].map((build) => {
+    const g = add(svg, "g", {});
+    const steps = build(g);
+    steps.forEach((s) => { if (s.path) s.m = measure(s.path); });
+    return { g: g, steps: steps, pkt: packet(g) };
+  });
+
+  const root = $("flow");
+  const stepsBox = $("flow-steps");
+  const play = $("flow-play");
+  const tabs = Array.from(document.querySelectorAll("#flow-tabs [data-scene]"));
+  const reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  let cur = 0;
+  let step = 0;
+  let t = reduce ? scenes[0].steps[0].ms : 0;
+  let playing = !reduce;
+  let seen = !("IntersectionObserver" in window);
+  let shown = -1;
+  let raf = 0;
+  let last = 0;
+  let lit = [];
+
+  function paint() {
+    const sc = scenes[cur];
+    const s = sc.steps[step];
+    const p = clamp(t / s.ms);
+    sc.steps.forEach((x, j) => {
+      const q = j < step ? 1 : j === step ? p : 0;
+      (x.show || []).forEach((w) => { w[0].style.opacity = win(q, w[1], w[2]); });
+      (x.draw || []).forEach((w) => { w[0].style.strokeDashoffset = w[1] * (1 - ease(win(q, w[2], w[3]))); });
+      (x.type || []).forEach((w) => {
+        const n = Math.round(w[1].length * win(q, w[2], w[3]));
+        w[0].textContent = w[1].slice(0, n) + (j === step && n > 0 && n < w[1].length ? "_" : "");
+      });
+      /* trace 和 only 只在这一步出现，过了这一步就收起来。 */
+      (x.trace || []).forEach((w) => {
+        w[0].style.opacity = j === step ? 1 : 0;
+        w[0].style.strokeDashoffset = w[1] * (1 - ease(win(q, w[2], w[3])));
+      });
+      (x.only || []).forEach((w) => { w[0].style.opacity = j === step ? win(q, w[1], w[2]) : 0; });
+      (x.blink || []).forEach((w) => {
+        const v = j === step ? win(q, w[1], w[2]) : 0;
+        w[0].style.opacity = v > 0 && v < 1 ? Math.min(1, 2.4 * Math.sin(v * Math.PI)) : 0;
+      });
+    });
+
+    lit.forEach((n) => n.classList.remove("on"));
+    lit = [];
+    const on = (list) => (list || []).forEach((n) => { n.classList.add("on"); lit.push(n); });
+    on(s.glow);
+
+    let alpha = 0;
+    let scale = 1;
+    let tone = s.tone || "req";
+    let x = 0;
+    let y = 0;
+    if (s.path) {
+      const from = s.span ? s.span[0] : 0;
+      const to = s.span ? s.span[1] : 1;
+      const q = win(p, from, to);
+      const pos = along(s.m, ease(q));
+      x = pos.x;
+      y = pos.y;
+      alpha = s.span ? win(p, from, from + 0.06) : 1;
+      if (tone === "dial" && q >= 1) alpha = 0;
+      if (alpha > 0) on(pos.lit);
+    } else if (s.cook) {
+      x = s.cook.gx;
+      y = Y;
+      tone = p < 0.5 ? "req" : "res";
+      scale = p < 0.25 ? 1 - p / 0.25 : p > 0.75 ? (p - 0.75) / 0.25 : 0;
+      alpha = scale > 0 ? 1 : 0;
+      s.cook.gear.setAttribute("transform",
+        "rotate(" + (ease(win(p, 0.1, 0.9)) * 540).toFixed(1) + " " + s.cook.gx + " " + Y + ")");
+      on([s.cook.rect]);
+    }
+    sc.pkt.box.style.opacity = alpha;
+    sc.pkt.box.setAttribute("class", "fl-pkt " + tone);
+    sc.pkt.box.setAttribute("transform", "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ")");
+    sc.pkt.inner.setAttribute("transform", "scale(" + scale.toFixed(2) + ")");
+  }
+
+  function jump(k) {
+    step = k;
+    t = reduce ? scenes[cur].steps[k].ms : 0;
+    playing = !reduce;
+    label();
+    paint();
+    kick();
+  }
+
+  function label() {
+    const sc = scenes[cur];
+    const s = sc.steps[step];
+    if (shown !== cur) {
+      shown = cur;
+      stepsBox.textContent = "";
+      sc.steps.forEach((_, k) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = String(k + 1);
+        b.onclick = () => jump(k);
+        stepsBox.appendChild(b);
+      });
+      tabs.forEach((b, k) => b.classList.toggle("on", k === cur));
+      scenes.forEach((x, k) => { x.g.style.display = k === cur ? "" : "none"; });
+    }
+    Array.from(stepsBox.children).forEach((b, k) => {
+      b.classList.toggle("on", k === step);
+      b.classList.toggle("done", k < step);
+    });
+    $("flow-n").textContent = (step + 1) + " / " + sc.steps.length;
+    $("flow-zh").textContent = s.zh;
+    $("flow-en").textContent = s.en;
+    play.textContent = playing ? "暂停 · Pause" : "播放 · Play";
+  }
+
+  function tick(now) {
+    raf = 0;
+    if (!playing || !seen) return;
+    t += Math.min(80, now - last);
+    last = now;
+    const sc = scenes[cur];
+    const end = step === sc.steps.length - 1;
+    /* 每一步播完停一会儿，留时间看字。一幕播完换下一幕。 */
+    const rest = sc.steps[step].rest;
+    if (t >= sc.steps[step].ms + (end ? 2400 : rest == null ? 1500 : rest)) {
+      if (end) cur = (cur + 1) % scenes.length;
+      step = end ? 0 : step + 1;
+      t = 0;
+      label();
+    }
+    paint();
+    raf = requestAnimationFrame(tick);
+  }
+
+  function kick() {
+    if (!playing || !seen || raf) return;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
+
+  tabs.forEach((b, k) => {
+    b.onclick = () => { cur = k; jump(0); };
+  });
+  play.onclick = () => {
+    playing = !playing;
+    label();
+    kick();
+  };
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => {
+      seen = entries[entries.length - 1].isIntersecting;
+      kick();
+    }, { threshold: 0.15 }).observe(root);
+  }
+  label();
+  paint();
+  kick();
+})();
 
 showAuth(!!key());
 selectTab(key() ? (sessionStorage.getItem(tabStore) || "overview") : "guide");

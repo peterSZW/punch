@@ -33,7 +33,7 @@ punch server -c /var/local/punch/punch-server.yaml
 systemctl status punch
 ```
 
-配置里的端口是控制 `6100`、数据 `6101`、管理页 `6102`。改端口先改 yaml，再 `systemctl restart punch`。客户端名册在旁边的 `punch-clients.json`，拉黑记录在 `punch-guard.json`。
+配置里的端口是控制 `6100`、数据 `6101`、管理页 `6102`。这台机器的域名是 `flopscloud.cn`，客户端默认连 `flopscloud.cn:6100`。管理页也可以从 `https://punch.flopscloud.cn/` 打开，`https://puch.flopscloud.cn/` 是同一个页面。改端口先改 yaml，再 `systemctl restart punch`。客户端名册在旁边的 `punch-clients.json`，拉黑记录在 `punch-guard.json`。
 
 ```bash
 punch server black list -c /var/local/punch/punch-server.yaml
@@ -51,7 +51,7 @@ punch client -s SECRET
 punch client --server HOST:6100 -s SECRET
 ```
 
-不写 `--server` 时连 `gzfjsoft.com:6100`。`-s` 和 `--secret` 是同一个参数。连不上服务端时，10 秒后重试。
+不写 `--server` 时连 `flopscloud.cn:6100`。`-s` 和 `--secret` 是同一个参数。连不上服务端时，10 秒后重试。
 
 连接命令不能带 `-m`。映射由管理页保存。如果这个客户端被允许自己改映射，连上之后可以：
 
