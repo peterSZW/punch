@@ -1,5 +1,4 @@
 use std::net::ToSocketAddrs;
-#[cfg(unix)]
 use std::path::PathBuf;
 use std::process::ExitCode;
 

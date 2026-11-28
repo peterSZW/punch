@@ -82,6 +82,32 @@ pub fn canonical(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// 管理页由本机 nginx 转发时，封禁用请求头里的真实地址。
+/// 直连管理端口时忽略这些头，避免对方伪造来源。
+pub fn client_addr(peer: IpAddr, real_ip: Option<&str>, forwarded_for: Option<&str>) -> IpAddr {
+    let peer = canonical(peer);
+    if !peer.is_loopback() {
+        return peer;
+    }
+    if let Some(ip) = header_ip(real_ip, true) {
+        return ip;
+    }
+    if let Some(ip) = header_ip(forwarded_for, false) {
+        return ip;
+    }
+    peer
+}
+
+fn header_ip(header: Option<&str>, first: bool) -> Option<IpAddr> {
+    let header = header?;
+    let parts = header.split(',').map(str::trim).filter(|part| !part.is_empty());
+    if first {
+        parts.into_iter().find_map(parse_ip)
+    } else {
+        parts.rev().find_map(parse_ip)
+    }
+}
+
 pub fn path_for(config_path: &Path) -> PathBuf {
     let dir = config_path
         .parent()
@@ -365,6 +391,26 @@ mod tests {
             }
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loopback_proxy_uses_the_forwarded_client() {
+        let client: IpAddr = "203.0.113.8".parse().unwrap();
+        let direct: IpAddr = "198.51.100.4".parse().unwrap();
+        let nginx: IpAddr = "127.0.0.1".parse().unwrap();
+        assert_eq!(
+            client_addr(nginx, Some("203.0.113.8"), Some("1.1.1.1, 203.0.113.8")),
+            client
+        );
+        assert_eq!(
+            client_addr("::1".parse().unwrap(), None, Some("9.9.9.9, 203.0.113.8")),
+            client
+        );
+        assert_eq!(
+            client_addr(direct, Some("203.0.113.8"), Some("203.0.113.8")),
+            direct
+        );
+        assert_eq!(client_addr(nginx, None, None), nginx);
     }
 
     #[test]

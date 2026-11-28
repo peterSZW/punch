@@ -134,6 +134,17 @@ pub struct Request {
 
 impl Request {
     fn from_raw(raw: RawRequest, peer: IpAddr) -> Self {
+        let real_ip = raw
+            .headers
+            .iter()
+            .find(|(name, _)| name == "x-real-ip")
+            .map(|(_, value)| value.as_str());
+        let forwarded = raw
+            .headers
+            .iter()
+            .find(|(name, _)| name == "x-forwarded-for")
+            .map(|(_, value)| value.as_str());
+        let peer = crate::guard::client_addr(peer, real_ip, forwarded);
         Self {
             method: raw.method,
             path: raw.path,
