@@ -214,10 +214,23 @@
   .map-graph svg { display: block; width: 100%; height: auto; }
   .map-line-live { stroke-dasharray: 7 9; animation: map-dash 0.9s linear infinite; }
   @keyframes map-dash { to { stroke-dashoffset: -32; } }
+  .embed-pane {
+    margin: -8px -22px -40px;
+    min-height: calc(100vh - 120px);
+  }
+  .embed-pane iframe {
+    display: block;
+    width: 100%;
+    height: calc(100vh - 120px);
+    min-height: 640px;
+    border: 0;
+    background: var(--bg);
+  }
   @media (max-width: 800px) {
     .stats, .cards, .split, .facts { grid-template-columns: 1fr; }
     .brand { flex-wrap: wrap; }
     main { padding: 16px; }
+    .embed-pane { margin: -8px -16px -24px; }
   }
 </style>
 </head>
@@ -234,6 +247,9 @@
   </div>
   <nav class="tabs">
     <button type="button" data-tab="guide" class="on">客户端</button>
+    <button type="button" data-tab="download">下载</button>
+    <button type="button" data-tab="cli">命令行</button>
+    <button type="button" data-tab="perf">性能对比</button>
     <button type="button" data-tab="accounts" data-auth class="hidden">账号</button>
     <button type="button" data-tab="overview" data-auth class="hidden">概览</button>
     <button type="button" data-tab="maps" data-auth class="hidden">映射</button>
@@ -244,7 +260,7 @@
 <main>
   <section data-pane="guide">
     <h1>下载并连上服务端</h1>
-    <p class="lead">客户端装在要被访问的那台机器上，由它主动连出。管理员先在「账号」里建好客户端，再把 secret 交给那台机器。这个页面不会写出 secret。命令行说明见 <a href="/cli">/cli</a>，与 nps 的吞吐对比见 <a href="/perf">/perf</a>。</p>
+    <p class="lead">客户端装在要被访问的那台机器上，由它主动连出。管理员先在「账号」里建好客户端，再把 secret 交给那台机器。这个页面不会写出 secret。下载、命令行和与 nps 的性能对比在上方菜单，登录前也能看。</p>
     <h2>它怎么工作 · How it works</h2>
     <div class="flow" id="flow">
       <div class="flow-bar" id="flow-tabs">
@@ -273,12 +289,6 @@
         <span><i class="k-res"></i>结果数据包 · Response packet</span>
       </div>
     </div>
-    <h2>下载 · Download</h2>
-    <div class="cards">
-      <a href="/dl/punch-macos"><b>macOS</b><span>Apple 芯片。下载后执行 chmod +x。</span></a>
-      <a href="/dl/punch-linux"><b>Linux x86_64</b><span>下载后执行 chmod +x。依赖系统的 libc 和 zlib。</span></a>
-      <a href="/dl/punch-windows.exe"><b>Windows x86_64</b><span>只包含客户端。在命令提示符里直接运行。</span></a>
-    </div>
     <h2>连接之前</h2>
     <ol class="steps">
       <li>选和机器对应的文件。macOS 包不能在 Intel 芯片上跑，Windows 包不能用来启动服务端。</li>
@@ -305,6 +315,33 @@
     <div class="cmd"><pre class="demo">systemctl status punch
 journalctl -u punch -n 40 --no-pager</pre></div>
     <div class="callout"><strong>进程。</strong><code>/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml</code>。当前端口写在 yaml 里：控制 <code>6100</code>，数据 <code>6101</code>，管理页 <code>6102</code>。改端口先改 yaml，再 <code>systemctl restart punch</code>。进程异常退出后会自动再拉起。</div>
+  </section>
+
+  <section data-pane="download" class="hidden">
+    <h1>下载客户端</h1>
+    <p class="lead">三个平台的客户端都在这里。装好后用管理员给你的 secret 连接；不需要登录本页也能下载。</p>
+    <div class="cards">
+      <a href="/dl/punch-macos"><b>macOS</b><span>Apple 芯片。下载后执行 chmod +x。</span></a>
+      <a href="/dl/punch-linux"><b>Linux x86_64</b><span>下载后执行 chmod +x。依赖系统的 libc 和 zlib。</span></a>
+      <a href="/dl/punch-windows.exe"><b>Windows x86_64</b><span>只包含客户端。在命令提示符里直接运行。</span></a>
+    </div>
+    <h2>连上之后</h2>
+    <div class="cmd"><pre id="demo-mac-dl" class="demo"></pre><button type="button" data-copy="demo-mac-dl">复制</button></div>
+    <div class="cmd"><pre id="demo-linux-dl" class="demo"></pre><button type="button" data-copy="demo-linux-dl">复制</button></div>
+    <div class="cmd"><pre id="demo-win-dl" class="demo"></pre><button type="button" data-copy="demo-win-dl">复制</button></div>
+    <div class="callout">完整参数见「命令行」。吞吐对比见「性能对比」。</div>
+  </section>
+
+  <section data-pane="cli" class="hidden">
+    <div class="embed-pane">
+      <iframe src="/cli" title="punch 命令行说明" loading="lazy"></iframe>
+    </div>
+  </section>
+
+  <section data-pane="perf" class="hidden">
+    <div class="embed-pane">
+      <iframe src="/perf" title="punch vs nps 性能对比" loading="lazy"></iframe>
+    </div>
   </section>
 
   <section data-pane="accounts" class="hidden">
@@ -526,7 +563,12 @@ function clientCmd(bin) {
 $("demo-mac").textContent = "# macOS（Apple 芯片）\nchmod +x punch-macos\n" + clientCmd("./punch-macos");
 $("demo-linux").textContent = "# Linux x86_64\nchmod +x punch-linux\n" + clientCmd("./punch-linux");
 $("demo-win").textContent = "# Windows x86_64\n" + clientCmd("punch-windows.exe");
+$("demo-mac-dl").textContent = $("demo-mac").textContent;
+$("demo-linux-dl").textContent = $("demo-linux").textContent;
+$("demo-win-dl").textContent = $("demo-win").textContent;
 $("map-demo").textContent = "punch map add 0.0.0.0:18080=127.0.0.1:8080";
+
+const publicTabs = new Set(["guide", "download", "cli", "perf"]);
 
 function key() { return sessionStorage.getItem(store) || ""; }
 
@@ -538,11 +580,12 @@ function showAuth(on) {
 }
 
 function selectTab(name) {
-  if (!key() || !document.querySelector('[data-pane="' + name + '"]')) name = "guide";
+  const pane = document.querySelector('[data-pane="' + name + '"]');
+  if (!pane || (!key() && !publicTabs.has(name))) name = "guide";
   sessionStorage.setItem(tabStore, name);
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
-  document.querySelectorAll("[data-pane]").forEach((pane) => {
-    pane.classList.toggle("hidden", pane.dataset.pane !== name);
+  document.querySelectorAll("[data-pane]").forEach((p) => {
+    p.classList.toggle("hidden", p.dataset.pane !== name);
   });
 }
 
@@ -1923,7 +1966,11 @@ document.querySelectorAll("dialog").forEach((d) => {
 })();
 
 showAuth(!!key());
-selectTab(key() ? (sessionStorage.getItem(tabStore) || "overview") : "guide");
+(function () {
+  const saved = sessionStorage.getItem(tabStore) || "";
+  if (key()) selectTab(saved || "overview");
+  else selectTab(publicTabs.has(saved) ? saved : "guide");
+})();
 if (key()) refresh().catch(() => {});
 setInterval(() => {
   if (key()) refresh().catch(() => {});

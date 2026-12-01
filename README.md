@@ -1,61 +1,78 @@
 # punch
 
-单二进制的反向 TCP 隧道。客户端主动连出，服务端在公网接受连接，再让客户端去拨它能访问的任意地址。管理页编译进二进制，部署时不带额外文件。
+**一个二进制的高性能反向 TCP 隧道。** 客户端主动连出，服务端在公网接连接，再让客户端去拨它能访问的任意地址。管理页编进二进制，部署不带一堆附属文件。
 
-更细的说明见 [docs/guide.html](docs/guide.html)。命令行说明在管理页 `/cli`（[src/cli.html](src/cli.html)）。与 nps 的公网压测对比在 `/perf`（[src/perf.html](src/perf.html)；8280 punch vs 8180 nps）。这些页面都和 `web.html` 一样编译进二进制。
+如果你还在用 **nps** 或 **frp** 做内网穿透，下面是换成 punch 的理由：功能够用、跑得更快、攻击面更小。
 
-连上之后可用 `punch map list` / `punch map add BIND=TARGET` 查看或改映射。
+在线管理页：<https://punch.flopscloud.cn/>（登录前可看下载、命令行、性能对比）
 
-## 编译
+---
 
-需要 Rust 1.73 或更新，以及系统的 OpenSSL（1.1.1 或 3，`libssl`）。
+## 为什么不用 nps / frp，用 punch
+
+### 性能：同路径实测，吞吐约 1.7×～2×，高并发尾延迟大幅下降
+
+在公网短连接压测里，同一应用、同一 `/welcome` 页面（内容与状态码完全一致），入口分别走 **punch（8280）** 与 **nps（8180）**：
+
+| 并发 | nps QPS | punch QPS | QPS 提升 | nps P99 | punch P99 |
+|------|--------:|----------:|---------:|--------:|----------:|
+| c=1  | 18.2    | 37.3      | **+104%** | 67 ms  | 37 ms |
+| c=10 | 172.3   | 285.1     | **+66%**  | 70 ms  | 55 ms |
+| c=30 | 182.6   | 343.1     | **+88%**  | 502 ms | **128 ms** |
+| c=50 | 202.9   | 371.9     | **+83%**  | 667 ms | **196 ms** |
+
+12 组配对全部 punch 胜出，失败 0。高并发时 nps 的 P95/P99 会拉到数百毫秒，punch 仍压在约 200 ms 内。完整图表与限制说明见管理页 [性能对比](https://punch.flopscloud.cn/)「性能对比」页（源码 [`src/perf.html`](src/perf.html)）。
+
+数据面在 Linux 上是 **epoll + splice**，字节尽量留在内核；nps/frp 一类实现常见路径更重（用户态拷贝、更多中间层）。对延迟敏感的 SSH、API、面板，尾延迟往往比平均 QPS 更重要。
+
+### 功能：你真正要的穿透能力，一个包里齐
+
+| 能力 | punch |
+|------|--------|
+| 正向映射（公网端口 → 内网任意 host:port） | 有 |
+| 反向映射（内网监听 → 服务端本机端口） | 有 |
+| 管理页增删改映射，离线也保留，上线自动下发 | 有 |
+| 客户端自己改映射（可按账号开关） | `punch map list\|add\|update\|del` |
+| 单二进制：服务端 + 客户端 + HTTPS 管理页 | 有 |
+| macOS / Linux / Windows 客户端下载 | 管理页「下载」 |
+| 备份 / 恢复全部账号与映射 | `/api/backup` |
+| 拨目标失败上报 | 管理页「事件」 |
+
+不需要再维护「服务端一套、客户端一套、Web 又一套」的目录树；`punch server` / `punch client` 就是同一份程序。
+
+### 安全：默认更收紧，少给攻击面
+
+- **客户端主动出站**：内网机器不用开入站端口；控制面与数据面都由客户端拨出。
+- **每客户端独立 secret**：不是一把全局 vkey 大家共用；同一 secret 同时只允许一个进程在线，后登录的会退出。
+- **管理页与客户端凭证分离**：api key 只给管理接口；不能拿来当客户端 secret。
+- **鉴权失败有代价**：api key 连续错误会排队等待并按 IP 拉黑；客户端 secret 失败有暂停与拉黑（`punch-guard.json`，管理页可解）。
+- **经反代时认真实客户端 IP**：配合 `X-Real-IP`，封禁不会误伤成 `127.0.0.1`。
+- **映射目标由服务端权威下发**：配置落在服务端；被允许的客户端才能自助改映射，默认可以关掉。
+
+nps / frp 功能很全，但历史里也常见「管理口暴露、弱口令、版本漏洞、默认过宽」的问题。punch 刻意做**薄**：只做可靠的反向 TCP 与可控的管理面，少插件、少旁路、少默认开放。
+
+### 运维：部署路径短
+
+```bash
+punch server          # 首次生成 yaml + 自签名证书，终端打印 api key
+punch client -s SECRET
+```
+
+systemd、OpenResty 反代、下载包同步，仓库里有 `deploy.sh`。管理页、命令行说明、性能页都 **compile 进二进制**，服务器上不用再挂静态站点。
+
+---
+
+## 快速开始
+
+需要 Rust 1.73+ 与系统 OpenSSL。
 
 ```bash
 cargo build --release
-./target/release/punch --help
+./target/release/punch server
+./target/release/punch client -s SECRET
 ```
 
-Linux 上数据面是 epoll + splice。macOS 上是 kqueue，拷贝在用户态。
-
-## 服务端
-
-没有配置文件时，第一次启动会在当前目录生成 `punch-server.yaml` 和一份自签名证书，并在终端打出 api key。
-
-```bash
-punch server
-punch server -c /var/local/punch/punch-server.yaml
-```
-
-前台执行会占住这个终端。要一直开着，用 systemd，工作目录放配置，`ExecStart` 写成上面的 `punch server -c`。失败后 `Restart=on-failure` 会再拉起。日志是 `journalctl -u punch`。
-
-这台公网机器的单元是 `punch.service`，工作目录 `/var/local/punch`：
-
-```bash
-/var/local/punch/target/release/punch server -c /var/local/punch/punch-server.yaml
-systemctl status punch
-```
-
-配置里的端口是控制 `6100`、数据 `6101`、管理页 `6102`。这台机器的域名是 `flopscloud.cn`，客户端默认连 `flopscloud.cn:6100`。管理页也可以从 `https://punch.flopscloud.cn/` 打开，`https://puch.flopscloud.cn/` 是同一个页面。改端口先改 yaml，再 `systemctl restart punch`。客户端名册在旁边的 `punch-clients.json`，拉黑记录在 `punch-guard.json`。
-
-```bash
-punch server black list -c /var/local/punch/punch-server.yaml
-punch server black rm 192.168.1.1 -c /var/local/punch/punch-server.yaml
-```
-
-新生成的默认端口是控制 `0.0.0.0:6100`、数据 `0.0.0.0:6101`、管理页 `0.0.0.0:6102`。监听地址写成 `0.0.0.0` 对外，或 `127.0.0.1` 只本机。`web.cert` / `web.key` 用 nginx 的 PEM（`PRIVATE KEY`、`RSA PRIVATE KEY`、`EC PRIVATE KEY`）。Windows 下载包不能启动服务端。
-
-## 客户端
-
-管理员先在管理页建一个客户端，拿到名字和 secret。同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出，原来的继续听端口。
-
-```bash
-punch client -s SECRET
-punch client --server HOST:6100 -s SECRET
-```
-
-不写 `--server` 时连 `flopscloud.cn:6100`。`-s` 和 `--secret` 是同一个参数。连不上服务端时，10 秒后重试。
-
-连接命令不能带 `-m`。映射由管理页保存。如果这个客户端被允许自己改映射，连上之后可以：
+默认控制口 `flopscloud.cn:6100`（可用 `--server HOST:PORT`）。连上后会打印当前映射。改映射：
 
 ```bash
 punch map list
@@ -64,65 +81,34 @@ punch map update 3 0.0.0.0:8080=10.0.0.9:80
 punch map del 3
 ```
 
-管理页改完会立刻下发。客户端离线时映射也留着，下次连上自动用最新的。
+更细的命令见管理页「命令行」或 [`src/cli.html`](src/cli.html)；功能说明见 [`docs/guide.html`](docs/guide.html)。
 
-映射也可以从服务端开：
+## 服务端要点
 
 ```bash
-curl -k -H "X-Api-Key: API_KEY" -H "Content-Type: application/json" \
-  -d '{"client_name":"edge","bind":"0.0.0.0:18080","target":"10.0.0.8:80"}' \
-  https://HOST:6102/api/mappings
+punch server -c /var/local/punch/punch-server.yaml
+punch server black list -c /var/local/punch/punch-server.yaml
+punch server black rm 192.168.1.1 -c /var/local/punch/punch-server.yaml
 ```
 
-客户端拨目标被拒绝时，映射仍保留，管理页和 `/api/events` 里会出现 `listen failed`。
+常见端口：控制 `6100`，数据 `6101`，管理页 `6102`。名册 `punch-clients.json`，拉黑 `punch-guard.json`。Windows 下载包不含服务端。
 
-反向映射由管理页配置：客户端在本机监听，把进来的连接转到服务端的 `127.0.0.1:端口`。目标只能是这台服务器自己的回环地址。
-
-```bash
-curl -k -H "X-Api-Key: API_KEY" -H "Content-Type: application/json" \
-  -d '{"client_name":"edge","bind":"127.0.0.1:18080","target":"127.0.0.1:80","reverse":true}' \
-  https://HOST:6102/api/mappings
-```
-
-`GET /api/backup` 下载全部客户端和端口映射，里面有 secret。`POST /api/backup` 用同样的 JSON 替换这些配置，不改 api key。
-
-## 管理页
-
-`https://<主机>:6102/`，用配置里的 api key 登录。`/healthz` 不需要密钥。`/api/` 需要 `X-Api-Key` 或 `Authorization: Bearer <key>`。
-
-要加一个接口，在 `src/admin.rs` 写处理函数，再在 `routes()` 里加一行。
-
-## 压测
+## 压测隧道本身
 
 ```bash
-punch client -s SECRET \
-  --server HOST:6100 \
-  --bench 127.0.0.1:19090 --expose-bench 0.0.0.0:18080
-
+punch client -s SECRET --bench 127.0.0.1:19090 --expose-bench 0.0.0.0:18080
 wrk -t4 -c256 -d30s http://HOST:18080/bench?size=1048576
 ```
 
-`GET /bench?size=N` 吐出 N 字节，`POST /bench` 回报读到的字节数。
-
 ## 部署
 
-`deploy.sh` 会做这几件事：在本机编译 macOS 和 Windows 客户端，把仓库同步到服务器，在服务器上编译服务端和 Linux 客户端，重启服务，并更新管理页的三个下载。已有的 `punch-server.yaml`、`certs/` 和 `punch-clients.json` 不会被覆盖。
-
-主机和端口不要写进仓库。放在环境变量里，或写在 `deploy.local.env`（这个文件已被忽略）：
+本机交叉编 macOS/Windows 客户端，同步到服务器再编 Linux 服务端并重启。已有 yaml / certs / clients / guard **不会被覆盖**。主机写在 `deploy.local.env`（已 gitignore）：
 
 ```bash
-# deploy.local.env
 PUNCH_HOST=user@host
-```
-
-```bash
 ./deploy.sh
 ```
 
-换端口：
+---
 
-```bash
-PUNCH_HOST=user@host \
-PUNCH_CONTROL_PORT=6100 PUNCH_DATA_PORT=6101 PUNCH_WEB_PORT=6102 \
-./deploy.sh
-```
+**结论：** 要的是稳定、好管、在公网短连接下更吃得住的反向 TCP，而不是又一个「什么都有一点」的穿透全家桶——用 punch。和 nps 的同路径对比数据在管理页「性能对比」；命令与下载登录前就能看。
