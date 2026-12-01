@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>punch vs nps — 性能对比</title>
+<style>
+  :root {
+    --bg: #12140f;
+    --bg-2: #1b1f16;
+    --bg-3: #10140c;
+    --line: #31382a;
+    --text: #e4ecd8;
+    --dim: #8b967c;
+    --lime: #d6ff4a;
+    --lime-2: #edffb0;
+    --bad: #ff5d3a;
+    --warn: #e2b657;
+    --ok: #8dffa8;
+    --nps: #6b7560;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 15px/1.6 "Iowan Old Style", Palatino, "Palatino Linotype", "Songti SC", "Noto Serif SC", serif;
+    min-height: 100vh;
+  }
+  code, pre, .mono, nav, table, .kicker, .mark, .stat-n, .bar-label, .delta {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  a { color: var(--lime-2); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--lime); }
+  header.top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 14px 22px;
+    background: rgba(18, 20, 15, 0.92);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(8px);
+  }
+  .mark { color: var(--lime); font-weight: 700; letter-spacing: 0.14em; font-size: 16px; }
+  .sub { color: var(--dim); font-size: 13px; }
+  .top-links { margin-left: auto; display: flex; gap: 14px; font-size: 13px; }
+  .layout {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 820px);
+    gap: 28px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 28px 22px 80px;
+  }
+  nav {
+    position: sticky;
+    top: 68px;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  nav a {
+    color: var(--dim);
+    text-decoration: none;
+    padding: 5px 8px;
+    border-left: 2px solid transparent;
+  }
+  nav a:hover, nav a.on { color: var(--lime); border-left-color: var(--lime); }
+  article h1 {
+    font: 600 28px/1.25 ui-sans-serif, system-ui, sans-serif;
+    margin: 0 0 10px;
+    letter-spacing: -0.02em;
+  }
+  .lead { color: var(--dim); margin: 0 0 22px; font-size: 17px; }
+  h2 {
+    font: 600 18px/1.3 ui-sans-serif, system-ui, sans-serif;
+    margin: 42px 0 10px;
+    color: var(--lime);
+    scroll-margin-top: 80px;
+  }
+  h3 {
+    font: 600 15px/1.4 ui-sans-serif, system-ui, sans-serif;
+    margin: 22px 0 8px;
+    color: var(--lime-2);
+  }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 14px; padding-left: 1.2em; }
+  li { margin: 4px 0; }
+  .kicker {
+    color: var(--dim);
+    letter-spacing: 0.12em;
+    font-size: 11px;
+    margin-bottom: 8px;
+  }
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 18px 0 8px;
+  }
+  .stat {
+    border: 1px solid var(--line);
+    background:
+      linear-gradient(145deg, rgba(214, 255, 74, 0.07), transparent 55%),
+      var(--bg-2);
+    padding: 14px 14px 12px;
+  }
+  .stat-l { color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+  .stat-n {
+    color: var(--lime);
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+  .stat-n span { font-size: 14px; color: var(--lime-2); font-weight: 500; }
+  .stat-s { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  .ports {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    margin: 0 0 18px;
+    font-size: 13px;
+  }
+  .ports .mono { color: var(--text); }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .dot.punch { background: var(--lime); }
+  .dot.nps { background: var(--nps); }
+  .chart {
+    border: 1px solid var(--line);
+    background: var(--bg-3);
+    padding: 16px 16px 10px;
+    margin: 0 0 16px;
+  }
+  .chart-title {
+    font: 600 13px/1.3 ui-sans-serif, system-ui, sans-serif;
+    color: var(--dim);
+    margin: 0 0 14px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 72px 1fr 64px;
+    gap: 10px;
+    align-items: center;
+    margin: 0 0 10px;
+  }
+  .row-pair { margin-bottom: 18px; }
+  .row-pair:last-child { margin-bottom: 4px; }
+  .bar-label { color: var(--dim); font-size: 12px; }
+  .track {
+    height: 18px;
+    background: rgba(49, 56, 42, 0.55);
+    position: relative;
+    overflow: hidden;
+  }
+  .fill {
+    height: 100%;
+    width: 0;
+    transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .fill.punch { background: var(--lime); }
+  .fill.nps { background: var(--nps); }
+  .bar-val { font-size: 12px; color: var(--text); text-align: right; }
+  .delta {
+    color: var(--ok);
+    font-size: 12px;
+    margin: -8px 0 14px 82px;
+  }
+  .scene {
+    color: var(--lime-2);
+    font: 600 12px/1 ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.04em;
+    margin: 0 0 8px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 16px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.win td { color: var(--lime-2); }
+  tr.diff td {
+    color: var(--ok);
+    font-weight: 600;
+    background: rgba(141, 255, 168, 0.04);
+  }
+  .note {
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    padding: 10px 12px;
+    margin: 0 0 14px;
+    font-size: 14px;
+  }
+  .ok { color: var(--ok); }
+  .dim { color: var(--dim); }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; padding-top: 16px; }
+    nav {
+      position: sticky;
+      top: 49px;
+      flex-direction: row;
+      overflow: auto;
+      background: rgba(18, 20, 15, 0.94);
+      border-bottom: 1px solid var(--line);
+      margin: 0 -22px;
+      padding: 8px 14px;
+      z-index: 1;
+    }
+    nav a { white-space: nowrap; border-left: 0; border-bottom: 2px solid transparent; }
+    nav a.on { border-bottom-color: var(--lime); }
+    .hero-stats { grid-template-columns: 1fr; }
+    header.top { flex-wrap: wrap; }
+    .top-links { width: 100%; margin-left: 0; }
+  }
+  @media print {
+    header.top, nav { display: none; }
+    body { background: white; color: black; }
+    .layout { display: block; max-width: none; }
+    a { color: black; }
+    .stat, .chart, .note { border-color: #ccc; background: #f6f6f6; }
+    h2, .mark, .stat-n, .fill.punch, tr.win td { color: black; }
+    .fill.punch { background: #333; }
+    .fill.nps { background: #999; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="mark">PUNCH</div>
+  <div class="sub">性能对比</div>
+  <div class="top-links">
+    <a href="/">管理页</a>
+    <a href="/cli">命令行</a>
+  </div>
+</header>
+<div class="layout">
+<nav>
+  <a href="#verdict">结论</a>
+  <a href="#setup">怎么测的</a>
+  <a href="#qps">QPS 对比</a>
+  <a href="#summary">汇总表</a>
+  <a href="#rounds">逐轮明细</a>
+  <a href="#limits">说明与限制</a>
+</nav>
+<article>
+  <div class="kicker">APACHEBENCH · 2026-12-01</div>
+  <h1>punch 比 nps 更快</h1>
+  <p class="lead">同一应用、同一路径、内容完全一致。入口分别走 punch（8280）和 nps（8180）。在公网短连接压测里，punch 在全部 12 组配对里都更快。</p>
+
+  <div class="ports">
+    <span><span class="dot punch"></span><span class="mono">8280</span> · punch</span>
+    <span><span class="dot nps"></span><span class="mono">8180</span> · nps</span>
+  </div>
+
+  <h2 id="verdict">结论</h2>
+  <div class="hero-stats">
+    <div class="stat">
+      <div class="stat-l">最高 QPS 提升</div>
+      <div class="stat-n">+104<span>%</span></div>
+      <div class="stat-s">c=1 串行基线 · 37.3 vs 18.2</div>
+    </div>
+    <div class="stat">
+      <div class="stat-l">高并发尾延迟</div>
+      <div class="stat-n">−75<span>%</span></div>
+      <div class="stat-s">c=30 时 P99：128 ms vs 502 ms</div>
+    </div>
+    <div class="stat">
+      <div class="stat-l">配对胜负</div>
+      <div class="stat-n">12<span>∶</span>0</div>
+      <div class="stat-s">8280 全胜 · 失败请求 0</div>
+    </div>
+  </div>
+  <p>并发从 1 到 50，punch 的平均吞吐大约是 nps 的 <strong>1.7×～2.0×</strong>。高并发时差距主要体现在尾延迟：nps 的 P95/P99 会拉到数百毫秒，punch 仍压在约 200 ms 以内。</p>
+
+  <h2 id="setup">怎么测的</h2>
+  <ul>
+    <li>时间：2026-12-01 19:46:49（CST）</li>
+    <li>工具：ApacheBench 2.3</li>
+    <li>目标：<code>http://example.com:{PORT}/welcome</code> → 200，2351 B，两端口内容一致</li>
+    <li>设计：4 个并发梯度 × 3 轮 × 2 端口，交替先后顺序；c=1 每轮 100 请求，其余每轮 300 请求；组间 1s 间隔</li>
+    <li>请求总数：6000，失败：0；服务端 Keep-Alive: 0（每请求新建 TCP）</li>
+  </ul>
+  <div class="note">绝对值含本机到服务器的公网 RTT，不代表服务器极限容量。性能差来自入口后端/链路，不是页面内容。</div>
+
+  <h2 id="qps">QPS 对比</h2>
+  <p>柱长按本组最高 QPS 归一。绿条是 punch，灰条是 nps。</p>
+  <div class="chart" id="qps-chart">
+    <div class="chart-title">三轮均值 QPS · 越高越好</div>
+
+    <div class="row-pair" data-max="37.3">
+      <div class="scene">c=1 · serial</div>
+      <div class="row">
+        <div class="bar-label">punch</div>
+        <div class="track"><div class="fill punch" data-v="37.3"></div></div>
+        <div class="bar-val">37.3</div>
+      </div>
+      <div class="row">
+        <div class="bar-label">nps</div>
+        <div class="track"><div class="fill nps" data-v="18.2"></div></div>
+        <div class="bar-val">18.2</div>
+      </div>
+      <div class="delta">+104.2%</div>
+    </div>
+
+    <div class="row-pair" data-max="285.1">
+      <div class="scene">c=10</div>
+      <div class="row">
+        <div class="bar-label">punch</div>
+        <div class="track"><div class="fill punch" data-v="285.1"></div></div>
+        <div class="bar-val">285.1</div>
+      </div>
+      <div class="row">
+        <div class="bar-label">nps</div>
+        <div class="track"><div class="fill nps" data-v="172.3"></div></div>
+        <div class="bar-val">172.3</div>
+      </div>
+      <div class="delta">+65.5%</div>
+    </div>
+
+    <div class="row-pair" data-max="343.1">
+      <div class="scene">c=30</div>
+      <div class="row">
+        <div class="bar-label">punch</div>
+        <div class="track"><div class="fill punch" data-v="343.1"></div></div>
+        <div class="bar-val">343.1</div>
+      </div>
+      <div class="row">
+        <div class="bar-label">nps</div>
+        <div class="track"><div class="fill nps" data-v="182.6"></div></div>
+        <div class="bar-val">182.6</div>
+      </div>
+      <div class="delta">+87.9%</div>
+    </div>
+
+    <div class="row-pair" data-max="371.9">
+      <div class="scene">c=50</div>
+      <div class="row">
+        <div class="bar-label">punch</div>
+        <div class="track"><div class="fill punch" data-v="371.9"></div></div>
+        <div class="bar-val">371.9</div>
+      </div>
+      <div class="row">
+        <div class="bar-label">nps</div>
+        <div class="track"><div class="fill nps" data-v="202.9"></div></div>
+        <div class="bar-val">202.9</div>
+      </div>
+      <div class="delta">+83.3%</div>
+    </div>
+  </div>
+
+  <h2 id="summary">汇总表</h2>
+  <p>三轮均值。延迟单位 ms。</p>
+  <table>
+    <thead>
+      <tr>
+        <th>场景</th>
+        <th>端口</th>
+        <th class="num">QPS</th>
+        <th class="num">P50</th>
+        <th class="num">P95</th>
+        <th class="num">P99</th>
+        <th class="num">处理</th>
+        <th class="num">连接</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td rowspan="3">c=1</td><td>8180 nps</td><td class="num">18.2</td><td class="num">54</td><td class="num">64</td><td class="num">67</td><td class="num">45.0</td><td class="num">10.0</td></tr>
+      <tr class="win"><td>8280 punch</td><td class="num">37.3</td><td class="num">26</td><td class="num">33</td><td class="num">37</td><td class="num">17.7</td><td class="num">9.3</td></tr>
+      <tr class="diff"><td>差异</td><td class="num">+104.2%</td><td class="num">−51.6%</td><td class="num">−48.2%</td><td class="num">−44.5%</td><td class="num"></td><td class="num"></td></tr>
+
+      <tr><td rowspan="3">c=10</td><td>8180 nps</td><td class="num">172.3</td><td class="num">52</td><td class="num">62</td><td class="num">70</td><td class="num">44.7</td><td class="num">8.7</td></tr>
+      <tr class="win"><td>8280 punch</td><td class="num">285.1</td><td class="num">32</td><td class="num">48</td><td class="num">55</td><td class="num">22.3</td><td class="num">11.3</td></tr>
+      <tr class="diff"><td>差异</td><td class="num">+65.5%</td><td class="num">−38.9%</td><td class="num">−22.5%</td><td class="num">−21.4%</td><td class="num"></td><td class="num"></td></tr>
+
+      <tr><td rowspan="3">c=30</td><td>8180 nps</td><td class="num">182.6</td><td class="num">81</td><td class="num">353</td><td class="num">502</td><td class="num">124.0</td><td class="num">14.3</td></tr>
+      <tr class="win"><td>8280 punch</td><td class="num">343.1</td><td class="num">80</td><td class="num">117</td><td class="num">128</td><td class="num">54.3</td><td class="num">26.7</td></tr>
+      <tr class="diff"><td>差异</td><td class="num">+87.9%</td><td class="num">−1.2%</td><td class="num">−66.8%</td><td class="num">−74.6%</td><td class="num"></td><td class="num"></td></tr>
+
+      <tr><td rowspan="3">c=50</td><td>8180 nps</td><td class="num">202.9</td><td class="num">121</td><td class="num">464</td><td class="num">667</td><td class="num">184.0</td><td class="num">16.7</td></tr>
+      <tr class="win"><td>8280 punch</td><td class="num">371.9</td><td class="num">123</td><td class="num">172</td><td class="num">196</td><td class="num">81.3</td><td class="num">39.3</td></tr>
+      <tr class="diff"><td>差异</td><td class="num">+83.3%</td><td class="num">+1.9%</td><td class="num">−62.8%</td><td class="num">−70.5%</td><td class="num"></td><td class="num"></td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="rounds">逐轮明细</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>场景</th>
+        <th class="num">轮次</th>
+        <th class="num">nps QPS</th>
+        <th class="num">punch QPS</th>
+        <th class="num">nps P95</th>
+        <th class="num">punch P95</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>c=1</td><td class="num">1</td><td class="num">18.2</td><td class="num">37.8</td><td class="num">64</td><td class="num">30</td></tr>
+      <tr><td>c=1</td><td class="num">2</td><td class="num">18.7</td><td class="num">37.9</td><td class="num">59</td><td class="num">30</td></tr>
+      <tr><td>c=1</td><td class="num">3</td><td class="num">17.9</td><td class="num">36.1</td><td class="num">68</td><td class="num">39</td></tr>
+      <tr><td>c=10</td><td class="num">1</td><td class="num">175.6</td><td class="num">287.5</td><td class="num">67</td><td class="num">50</td></tr>
+      <tr><td>c=10</td><td class="num">2</td><td class="num">183.9</td><td class="num">280.2</td><td class="num">58</td><td class="num">48</td></tr>
+      <tr><td>c=10</td><td class="num">3</td><td class="num">157.4</td><td class="num">287.5</td><td class="num">62</td><td class="num">47</td></tr>
+      <tr><td>c=30</td><td class="num">1</td><td class="num">187.6</td><td class="num">310.5</td><td class="num">337</td><td class="num">119</td></tr>
+      <tr><td>c=30</td><td class="num">2</td><td class="num">174.6</td><td class="num">366.5</td><td class="num">360</td><td class="num">113</td></tr>
+      <tr><td>c=30</td><td class="num">3</td><td class="num">185.6</td><td class="num">352.3</td><td class="num">361</td><td class="num">119</td></tr>
+      <tr><td>c=50</td><td class="num">1</td><td class="num">197.2</td><td class="num">371.3</td><td class="num">447</td><td class="num">172</td></tr>
+      <tr><td>c=50</td><td class="num">2</td><td class="num">211.9</td><td class="num">374.1</td><td class="num">449</td><td class="num">175</td></tr>
+      <tr><td>c=50</td><td class="num">3</td><td class="num">199.7</td><td class="num">370.4</td><td class="num">495</td><td class="num">170</td></tr>
+    </tbody>
+  </table>
+  <p class="dim">12 组配对（c1/c10/c30/c50 各 3 轮）：punch 胜 12，nps 胜 0。</p>
+
+  <h2 id="limits">说明与限制</h2>
+  <ul>
+    <li>单客户端、单域名、跨公网链路；结果包含本机→服务器的网络 RTT。</li>
+    <li>服务端不接受 Keep-Alive，全部短连接，结果也反映 TCP 建连开销。</li>
+    <li>只测了 <code>/welcome</code> 轻量静态页（2351 B），未覆盖登录、数据库、上传等路径。</li>
+    <li>压测规模温和（约 6000 请求，最高 50 并发），未做破坏性极限压测。</li>
+    <li>两端口返回内容与状态码完全一致；差异来自入口后端/链路。</li>
+  </ul>
+  <p>原始数据见仓库 <code>report.md</code>。返回 <a href="/">管理页</a>。</p>
+</article>
+</div>
+<script>
+(function () {
+  var chart = document.getElementById("qps-chart");
+  if (!chart) return;
+  function paint() {
+    chart.querySelectorAll(".row-pair").forEach(function (pair) {
+      var max = parseFloat(pair.getAttribute("data-max")) || 1;
+      pair.querySelectorAll(".fill").forEach(function (el) {
+        var v = parseFloat(el.getAttribute("data-v")) || 0;
+        el.style.width = Math.max(2, (v / max) * 100) + "%";
+      });
+    });
+  }
+  if ("IntersectionObserver" in window) {
+    var once = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        paint();
+        once.disconnect();
+      });
+    }, { threshold: 0.2 });
+    once.observe(chart);
+  } else {
+    paint();
+  }
+  var links = document.querySelectorAll("nav a");
+  var sections = [];
+  links.forEach(function (a) {
+    var id = a.getAttribute("href").slice(1);
+    var el = document.getElementById(id);
+    if (el) sections.push({ a: a, el: el });
+  });
+  function sync() {
+    var y = window.scrollY + 100;
+    var cur = sections[0];
+    sections.forEach(function (s) {
+      if (s.el.offsetTop <= y) cur = s;
+    });
+    links.forEach(function (a) { a.classList.toggle("on", a === cur.a); });
+  }
+  window.addEventListener("scroll", sync, { passive: true });
+  sync();
+})();
+</script>
+</body>
+</html>

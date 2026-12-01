@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>punch 命令行说明</title>
+<style>
+  :root {
+    --bg: #12140f;
+    --bg-2: #1b1f16;
+    --bg-3: #10140c;
+    --line: #31382a;
+    --text: #e4ecd8;
+    --dim: #8b967c;
+    --lime: #d6ff4a;
+    --lime-2: #edffb0;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 15px/1.6 "Iowan Old Style", Palatino, "Palatino Linotype", "Songti SC", "Noto Serif SC", serif;
+    min-height: 100vh;
+  }
+  code, pre, .mono, nav, .kicker, .mark {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  a { color: var(--lime-2); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--lime); }
+  header.top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 14px 22px;
+    background: rgba(18, 20, 15, 0.92);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(8px);
+  }
+  .mark { color: var(--lime); font-weight: 700; letter-spacing: 0.14em; font-size: 16px; }
+  .sub { color: var(--dim); font-size: 13px; }
+  .top-links { margin-left: auto; display: flex; gap: 14px; font-size: 13px; }
+  .layout {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 820px);
+    gap: 28px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 28px 22px 80px;
+  }
+  nav {
+    position: sticky;
+    top: 68px;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  nav a {
+    color: var(--dim);
+    text-decoration: none;
+    padding: 5px 8px;
+    border-left: 2px solid transparent;
+  }
+  nav a:hover, nav a.on { color: var(--lime); border-left-color: var(--lime); }
+  article h1 {
+    font: 600 28px/1.25 ui-sans-serif, system-ui, sans-serif;
+    margin: 0 0 10px;
+    letter-spacing: -0.02em;
+  }
+  .lead { color: var(--dim); margin: 0 0 22px; font-size: 17px; }
+  h2 {
+    font: 600 18px/1.3 ui-sans-serif, system-ui, sans-serif;
+    margin: 42px 0 10px;
+    color: var(--lime);
+    scroll-margin-top: 80px;
+  }
+  h3 {
+    font: 600 15px/1.4 ui-sans-serif, system-ui, sans-serif;
+    margin: 22px 0 8px;
+    color: var(--lime-2);
+  }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 14px; padding-left: 1.2em; }
+  li { margin: 4px 0; }
+  .kicker {
+    color: var(--dim);
+    letter-spacing: 0.12em;
+    font-size: 11px;
+    margin-bottom: 8px;
+  }
+  pre {
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--lime);
+    padding: 12px 14px;
+    overflow: auto;
+    font-size: 12.5px;
+    line-height: 1.5;
+    margin: 0 0 14px;
+  }
+  code { color: var(--lime-2); font-size: 0.92em; }
+  pre code { color: var(--text); }
+  .note {
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    padding: 10px 12px;
+    margin: 0 0 14px;
+    font-size: 14px;
+  }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; padding-top: 16px; }
+    nav {
+      position: sticky;
+      top: 49px;
+      flex-direction: row;
+      overflow: auto;
+      background: rgba(18, 20, 15, 0.94);
+      border-bottom: 1px solid var(--line);
+      margin: 0 -22px;
+      padding: 8px 14px;
+      z-index: 1;
+    }
+    nav a { white-space: nowrap; border-left: 0; border-bottom: 2px solid transparent; }
+    nav a.on { border-bottom-color: var(--lime); }
+    header.top { flex-wrap: wrap; }
+    .top-links { width: 100%; margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="mark">PUNCH</div>
+  <div class="sub">命令行说明</div>
+  <div class="top-links">
+    <a href="/">管理页</a>
+    <a href="/perf">性能对比</a>
+  </div>
+</header>
+<div class="layout">
+<nav>
+  <a href="#overview">总览</a>
+  <a href="#server">server</a>
+  <a href="#client">client</a>
+  <a href="#map">map / 改映射</a>
+  <a href="#black">server black</a>
+  <a href="#env">环境与日志</a>
+</nav>
+<article>
+  <div class="kicker">CLI · __PUNCH_BUILT__</div>
+  <h1>命令行说明</h1>
+  <p class="lead">和终端里 <code>punch --help</code>、<code>punch client --help</code>、<code>punch map --help</code> 同一套用法。管理页也能改映射；被允许的客户端可以用命令行自己改。</p>
+
+  <h2 id="overview">总览</h2>
+<pre><code>punch server [-c punch-server.yaml]
+punch server black list | punch server black rm IP
+punch client -s SECRET [--server flopscloud.cn:6100]
+punch map list|add|update|del</code></pre>
+  <ul>
+    <li>服务端监听 <code>0.0.0.0</code> 或 <code>127.0.0.1</code>，把进来的 TCP 转到客户端能访问的地址。</li>
+    <li>Linux 数据面是 epoll + splice。管理页和本页都编进同一个二进制。</li>
+    <li>默认控制端口：<code>flopscloud.cn:6100</code>。</li>
+  </ul>
+
+  <h2 id="server">server</h2>
+<pre><code>punch server
+punch server -c /path/punch-server.yaml</code></pre>
+  <p>没有配置文件时会在当前目录生成 <code>punch-server.yaml</code> 和自签名证书，并在终端打出 api key（只这一次）。</p>
+  <div class="note">生成的 yaml 里：<code>control_listen</code> / <code>data_listen</code> / <code>web.listen</code> 写成 <code>0.0.0.0:端口</code> 对外，或 <code>127.0.0.1:端口</code> 只本机。api key 只给管理页；客户端用各自的 secret。</div>
+  <p>默认端口：控制 <code>6100</code>，数据 <code>6101</code>，管理页 <code>6102</code>。管理页 <code>https://主机:6102/</code>。</p>
+
+  <h2 id="client">client</h2>
+<pre><code>punch client -s SECRET [--server HOST:PORT] [选项]</code></pre>
+  <ul>
+    <li><code>-s</code> / <code>--secret</code>：管理页分配的 secret。管理页 api key 不能拿来连接。</li>
+    <li><code>--server HOST:PORT</code>：控制端口，默认 <code>flopscloud.cn:6100</code>。数据通道握手后自动建。</li>
+    <li><code>--bench ADDR</code>：本机开压测 HTTP（<code>GET /bench?size=…</code>、<code>POST /bench</code>）。</li>
+    <li><code>--expose-bench BIND</code>：把 bench 映射到服务端 BIND（需要允许自己改映射）。</li>
+    <li><code>--pool N</code>：预连接数据通道数。</li>
+  </ul>
+  <p>连上后会打印客户端名、是否允许改映射、以及当前映射表。同一把 secret 只能有一个进程在线；再登录会自行退出。</p>
+  <p>连接时不要带 <code>-m</code>。映射用下面的命令或管理页改。</p>
+
+  <h2 id="map">map / 改映射</h2>
+  <p><code>punch map …</code> 发给本机正在运行的客户端，由它交给服务端。</p>
+<pre><code>punch map list
+punch map add 0.0.0.0:8080=10.0.0.8:80
+punch map update 3 0.0.0.0:8080=10.0.0.8:81
+punch map del 3
+punch map --addr 127.0.0.1:端口 list</code></pre>
+  <ul>
+    <li><code>list</code> 只读，不要求「自己改映射」。</li>
+    <li><code>add</code> / <code>update</code> / <code>del</code> 需要账号打开「自己改映射」。</li>
+    <li>左边是服务端监听地址，右边是客户端能访问的 <code>host:port</code>。</li>
+  </ul>
+
+  <h2 id="black">server black</h2>
+<pre><code>punch server black list -c /path/punch-server.yaml
+punch server black rm 192.168.1.1 -c /path/punch-server.yaml</code></pre>
+  <p>黑名单在配置旁边的 <code>punch-guard.json</code>。这两条只改黑名单，不启动服务。服务开着时改文件也会重新读入。</p>
+
+  <h2 id="env">环境与日志</h2>
+  <ul>
+    <li><code>RUST_LOG=debug</code> 看连接细节；常用 <code>info</code>。</li>
+    <li>本机客户端工作目录要能写 <code>punch.&lt;名字&gt;.client.addr</code>，<code>punch map list</code> 靠它找到本地命令口。</li>
+  </ul>
+</article>
+</div>
+<script>
+(function () {
+  var links = document.querySelectorAll("nav a");
+  var sections = [];
+  links.forEach(function (a) {
+    var id = a.getAttribute("href").slice(1);
+    var el = document.getElementById(id);
+    if (el) sections.push({ a: a, el: el });
+  });
+  function sync() {
+    var y = window.scrollY + 100;
+    var cur = sections[0];
+    sections.forEach(function (s) {
+      if (s.el.offsetTop <= y) cur = s;
+    });
+    links.forEach(function (a) { a.classList.toggle("on", a === cur.a); });
+  }
+  window.addEventListener("scroll", sync, { passive: true });
+  sync();
+})();
+</script>
+</body>
+</html>

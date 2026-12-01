@@ -244,7 +244,7 @@
 <main>
   <section data-pane="guide">
     <h1>下载并连上服务端</h1>
-    <p class="lead">客户端装在要被访问的那台机器上，由它主动连出。管理员先在「账号」里建好客户端，再把 secret 交给那台机器。这个页面不会写出 secret。</p>
+    <p class="lead">客户端装在要被访问的那台机器上，由它主动连出。管理员先在「账号」里建好客户端，再把 secret 交给那台机器。这个页面不会写出 secret。命令行说明见 <a href="/cli">/cli</a>，与 nps 的吞吐对比见 <a href="/perf">/perf</a>。</p>
     <h2>它怎么工作 · How it works</h2>
     <div class="flow" id="flow">
       <div class="flow-bar" id="flow-tabs">
@@ -285,13 +285,13 @@
       <li>把 <code>&lt;secret&gt;</code> 换成管理员给你的那一把，填在 <code>-s</code> 后面。<code>--secret</code> 是同一个参数。管理页的 api key 不能拿来连接。</li>
       <li>不写 <code>--server</code> 时连 <code>flopscloud.cn:6100</code>。要连别的控制通道时再写 <code>--server</code>。数据通道在握手之后自动建立。</li>
       <li>同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出，原来的继续听端口。</li>
-      <li>连接时不要带 <code>-m</code>。映射在管理页里改。被允许的客户端连上之后，可以用 <code>punch map</code> 自己改。</li>
+      <li>连接时不要带 <code>-m</code>。映射可在管理页改；被允许的客户端连上之后，也可以用 <code>punch map</code> 自己改。完整说明见 <a href="/cli">命令行说明</a>。</li>
     </ol>
     <h2>命令</h2>
     <div class="cmd"><pre id="demo-mac" class="demo"></pre><button type="button" data-copy="demo-mac">复制</button></div>
     <div class="cmd"><pre id="demo-linux" class="demo"></pre><button type="button" data-copy="demo-linux">复制</button></div>
     <div class="cmd"><pre id="demo-win" class="demo"></pre><button type="button" data-copy="demo-win">复制</button></div>
-    <div class="callout"><strong>改映射。</strong>连上之后，如果管理员允许这台客户端自己改：<code id="map-demo"></code>。左边是服务端监听的地址，右边是客户端能访问的地址。管理页上的修改会马上生效。</div>
+    <div class="callout"><strong>改映射。</strong>连上之后会打印当前映射。若管理员允许自己改：<code id="map-demo"></code>。查看用 <code>punch map list</code>。左边是服务端监听地址，右边是客户端能访问的地址。管理页上的修改也会马上生效。详见 <a href="/cli">/cli</a>。</div>
     <h2>服务端怎么运行</h2>
     <p class="lead">服务端和客户端是同一个 <code>punch</code>。Linux 和 macOS（Apple 芯片）上执行 <code>punch server</code>。Windows 下载包只包含客户端。</p>
     <ol class="steps">

@@ -1,0 +1,16 @@
+[Unit]
+Description=punch client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=peter
+WorkingDirectory=/mnt/raid1/code/src.rs/punch
+ExecStart=/usr/local/bin/punch client -s REDACTED
+Restart=on-failure
+RestartSec=2
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=multi-user.target

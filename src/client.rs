@@ -136,6 +136,7 @@ struct Session {
     name: Mutex<String>,
     allow_maps: AtomicBool,
     ready: AtomicBool,
+    snapshot: Notify,
     replaced: AtomicBool,
     halt: Mutex<String>,
     pool_idle: AtomicU16,
@@ -182,6 +183,7 @@ async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<
         name: Mutex::new(String::new()),
         allow_maps: AtomicBool::new(false),
         ready: AtomicBool::new(false),
+        snapshot: Notify::new(),
         replaced: AtomicBool::new(false),
         halt: Mutex::new(String::new()),
         pool_idle: AtomicU16::new(0),
@@ -261,7 +263,8 @@ async fn session(opts: &Options, mut shutdown: watch::Receiver<bool>) -> Result<
     let local = serve_local(session.clone()).await?;
     let addr_path = write_addr_file(opts, &client_name, local)?;
     let _addr_file = AddrFile(addr_path);
-    println!("本地命令  {local}    punch map list");
+    wait_snapshot(&session).await;
+    print_maps_summary(&session, local);
     let pool_stop = cancel_rx;
     let pool_session = session.clone();
     tokio::spawn(async move {
@@ -388,6 +391,7 @@ fn handle_server(session: &Arc<Session>, msg: CtrlMsg) -> bool {
         }
         CtrlMsg::Snapshot => {
             session.ready.store(true, Ordering::Relaxed);
+            session.snapshot.notify_waiters();
         }
         CtrlMsg::MapDel { map_id } => {
             lock(&session.maps).remove(&map_id);
@@ -589,9 +593,6 @@ async fn local_conn(session: Arc<Session>, mut sock: TcpStream) -> io::Result<()
 }
 
 async fn local_command(session: &Session, line: &str) -> std::result::Result<String, String> {
-    if !session.allow_maps.load(Ordering::Relaxed) {
-        return Err("服务端没有允许这个客户端自己改映射".into());
-    }
     let mut parts = line.split_whitespace();
     let cmd = parts.next().unwrap_or("");
     match cmd {
@@ -614,32 +615,81 @@ async fn local_command(session: &Session, line: &str) -> std::result::Result<Str
             }
             Ok(out)
         }
-        "ADD" => {
-            let bind = parts.next().ok_or_else(|| "用法: ADD bind target".to_string())?;
-            let target = parts.next().ok_or_else(|| "用法: ADD bind target".to_string())?;
-            let map = parse_port_map(bind, target)?;
-            register_map(session, &map).await
-        }
-        "UPDATE" => {
-            let id: u32 = parts
-                .next()
-                .ok_or_else(|| "用法: UPDATE id bind target".to_string())?
-                .parse()
-                .map_err(|_| "id 必须是数字".to_string())?;
-            let bind = parts.next().ok_or_else(|| "用法: UPDATE id bind target".to_string())?;
-            let target = parts.next().ok_or_else(|| "用法: UPDATE id bind target".to_string())?;
-            let map = parse_port_map(bind, target)?;
-            update_map(session, id, &map).await
-        }
-        "DEL" => {
-            let id: u32 = parts
-                .next()
-                .ok_or_else(|| "用法: DEL id".to_string())?
-                .parse()
-                .map_err(|_| "id 必须是数字".to_string())?;
-            delete_map(session, id).await
+        "ADD" | "UPDATE" | "DEL" => {
+            if !session.allow_maps.load(Ordering::Relaxed) {
+                return Err("服务端没有允许这个客户端自己改映射".into());
+            }
+            match cmd {
+                "ADD" => {
+                    let bind = parts.next().ok_or_else(|| "用法: ADD bind target".to_string())?;
+                    let target = parts.next().ok_or_else(|| "用法: ADD bind target".to_string())?;
+                    let map = parse_port_map(bind, target)?;
+                    register_map(session, &map).await
+                }
+                "UPDATE" => {
+                    let id: u32 = parts
+                        .next()
+                        .ok_or_else(|| "用法: UPDATE id bind target".to_string())?
+                        .parse()
+                        .map_err(|_| "id 必须是数字".to_string())?;
+                    let bind =
+                        parts.next().ok_or_else(|| "用法: UPDATE id bind target".to_string())?;
+                    let target =
+                        parts.next().ok_or_else(|| "用法: UPDATE id bind target".to_string())?;
+                    let map = parse_port_map(bind, target)?;
+                    update_map(session, id, &map).await
+                }
+                "DEL" => {
+                    let id: u32 = parts
+                        .next()
+                        .ok_or_else(|| "用法: DEL id".to_string())?
+                        .parse()
+                        .map_err(|_| "id 必须是数字".to_string())?;
+                    delete_map(session, id).await
+                }
+                _ => unreachable!(),
+            }
         }
         _ => Err("命令是 LIST、ADD、UPDATE、DEL".into()),
+    }
+}
+
+async fn wait_snapshot(session: &Session) {
+    if session.ready.load(Ordering::Relaxed) {
+        return;
+    }
+    let notified = session.snapshot.notified();
+    if session.ready.load(Ordering::Relaxed) {
+        return;
+    }
+    let _ = timeout(Duration::from_secs(3), notified).await;
+}
+
+fn print_maps_summary(session: &Session, local: SocketAddr) {
+    let name = lock(&session.name).clone();
+    let allow = session.allow_maps.load(Ordering::Relaxed);
+    println!("已连接    {name}");
+    println!(
+        "改映射    {}",
+        if allow {
+            "允许（punch map add）"
+        } else {
+            "不允许（在管理页改，或打开账号的「自己改映射」）"
+        }
+    );
+    println!("本地命令  {local}");
+    let maps = lock(&session.maps);
+    if maps.is_empty() {
+        println!("当前映射  （没有）");
+        return;
+    }
+    let mut ids: Vec<u32> = maps.keys().copied().collect();
+    ids.sort_unstable();
+    println!("当前映射  {} 条", ids.len());
+    for id in ids {
+        if let Some(map) = maps.get(&id) {
+            println!("  {id}  {} -> {}", map.bind, map.target);
+        }
     }
 }
 

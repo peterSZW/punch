@@ -30,6 +30,8 @@ use crate::state::{App, OpenReq};
 use crate::util::{self, lock};
 
 pub const INDEX_HTML: &str = include_str!("web.html");
+pub const PERF_HTML: &str = include_str!("perf.html");
+pub const CLI_HTML: &str = include_str!("cli.html");
 
 pub async fn serve(
     listener: TcpListener,
@@ -371,6 +373,11 @@ fn index_page(app: &App) -> Response {
     Response::html_bytes(html.into_bytes())
 }
 
+fn cli_page() -> Response {
+    let html = CLI_HTML.replace("__PUNCH_BUILT__", env!("PUNCH_BUILD_TIME"));
+    Response::html_bytes(html.into_bytes())
+}
+
 fn dist_download(name: &str) -> Response {
     let filename = match name {
         "punch-macos" => "punch-macos",
@@ -421,6 +428,12 @@ pub async fn dispatch(app: Arc<App>, mut req: Request) -> Response {
     }
     if req.path == "/" {
         return index_page(&app);
+    }
+    if req.path == "/perf" || req.path == "/perf/" {
+        return Response::html(PERF_HTML);
+    }
+    if req.path == "/cli" || req.path == "/cli/" {
+        return cli_page();
     }
     if let Some(name) = req.path.strip_prefix("/dl/") {
         return dist_download(name);

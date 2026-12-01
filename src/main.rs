@@ -393,11 +393,12 @@ fn print_help() {
   punch server [-c FILE]     启动服务端。没有配置文件时会在当前目录生成
   punch server black list    列出拉黑的 IP
   punch server black rm IP   从黑名单删除一个 IP
-  punch client [选项]        用 secret 连到服务端
+  punch client [选项]        用 secret 连到服务端；连上后打印当前映射
   punch map ...              连上之后，被允许的客户端可以改映射
 
 服务端监听 0.0.0.0 或 127.0.0.1，把进来的 TCP 转到客户端能访问的任意 IP 和端口。
 Linux 上用 epoll 接入，数据面用 splice 零拷贝。管理页打进这个二进制，HTTPS 证书用 nginx 的 PEM。
+命令说明也在管理页 /cli。
 
 版本更新时间  {built}
 
@@ -449,14 +450,14 @@ fn print_client_help() {
   --expose-bench BIND        把 --bench 映射到服务端的 BIND。这个客户端必须被允许自己改映射
   --pool N                   预连接的数据通道数量，默认用服务端配置
 
-连上之后，如果服务端允许这个客户端自己改映射：
+连上之后会打印当前映射。同一把 secret 只能有一个进程连着；已经在线时，再用它登录的进程会自己退出。
+连接时不能带 -m。映射由管理页或 punch map 修改，客户端会自动用最新的。
+
+已经有客户端在跑时（list 不要求「自己改映射」；add/update/del 需要服务端允许）：
   punch map list
   punch map add 0.0.0.0:8080=10.0.0.8:80
   punch map update 3 0.0.0.0:8080=10.0.0.8:81
   punch map del 3
-
-同一把 secret 只能有一个进程连着。已经在线时，再用它登录的进程会自己退出。
-连接时不能带 -m。映射由管理页或 punch map 修改，客户端会自动用最新的。
 "#
     );
 }
@@ -466,7 +467,7 @@ fn print_map_help() {
         r#"punch map list|add|update|del
 
   先在这台机器上运行 punch client。命令发给正在运行的客户端，由它交给服务端。
-  服务端没有允许这个客户端自己改映射时，这些命令会失败。
+  list 只读；add / update / del 需要服务端允许这个客户端自己改映射。
 
   punch map list
   punch map add BIND=TARGET

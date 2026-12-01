@@ -2,7 +2,9 @@
 
 单二进制的反向 TCP 隧道。客户端主动连出，服务端在公网接受连接，再让客户端去拨它能访问的任意地址。管理页编译进二进制，部署时不带额外文件。
 
-更细的说明见 [docs/guide.html](docs/guide.html)。
+更细的说明见 [docs/guide.html](docs/guide.html)。命令行说明在管理页 `/cli`（[src/cli.html](src/cli.html)）。与 nps 的公网压测对比在 `/perf`（[src/perf.html](src/perf.html)；8280 punch vs 8180 nps）。这些页面都和 `web.html` 一样编译进二进制。
+
+连上之后可用 `punch map list` / `punch map add BIND=TARGET` 查看或改映射。
 
 ## 编译
 

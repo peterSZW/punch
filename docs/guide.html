@@ -44,6 +44,7 @@
   }
   .mark { color: var(--lime); font-weight: 700; letter-spacing: 0.14em; font-size: 16px; }
   .sub { color: var(--dim); font-size: 13px; }
+  .top-links { margin-left: auto; font-size: 13px; }
   .layout {
     display: grid;
     grid-template-columns: 220px minmax(0, 760px);
@@ -193,6 +194,10 @@
 <header class="top">
   <div class="mark">PUNCH</div>
   <div class="sub">功能说明</div>
+  <div class="top-links">
+    <a href="../src/cli.html">命令行</a>
+    <a href="../src/perf.html">性能对比</a>
+  </div>
 </header>
 <div class="layout">
 <nav>
@@ -215,7 +220,7 @@
   <p class="lead">一个二进制里的服务端和客户端。客户端主动连出去，服务端把收到的 TCP 交给客户端，由客户端去拨它能访问的地址。</p>
 
   <h2 id="what">它做什么</h2>
-  <p>用法和 nps 同一类。内网机器运行客户端，公网机器运行服务端。访问服务端上的一个端口，流量会从已经建好的隧道进到客户端，再由客户端连到目标 IP 和端口。</p>
+  <p>用法和 nps 同一类。内网机器运行客户端，公网机器运行服务端。访问服务端上的一个端口，流量会从已经建好的隧道进到客户端，再由客户端连到目标 IP 和端口。命令行说明见管理页 <code>/cli</code>，吞吐对比见 <code>/perf</code>。</p>
   <ul>
     <li>服务端可以监听 <code>0.0.0.0</code>（对外）或 <code>127.0.0.1</code>（只本机）。控制端口、数据端口、管理页、每一条映射都可以单独选。</li>
     <li>目标不限于客户端本机。客户端能解析、能连上的地址都可以，例如 <code>10.0.0.8:80</code>、<code>192.168.1.9:22</code>。</li>
@@ -260,7 +265,7 @@ punch server black rm 192.168.1.1 -c /var/local/punch/punch-server.yaml</code></
   <h2 id="map">端口映射</h2>
   <p>映射全部由服务端保存，在配置旁边的 <code>punch-clients.json</code> 里。客户端连接时不能带 <code>-m</code>。管理员改完之后，在线客户端马上改用新的监听和目标；客户端不在线时映射留着，下次连上会收到全部最新配置。</p>
   <h3>客户端自己改</h3>
-  <p>先运行 <code>punch client</code>。只有管理页允许「自己改映射」的客户端，才能在另一条命令里增删改。</p>
+  <p>先运行 <code>punch client</code>。连上后会打印当前映射。<code>list</code> 只读；只有管理页允许「自己改映射」时才能 <code>add</code> / <code>update</code> / <code>del</code>。</p>
   <pre><code>punch map list
 punch map add 0.0.0.0:8080=10.0.0.8:80
 punch map update 3 0.0.0.0:8080=10.0.0.9:80
