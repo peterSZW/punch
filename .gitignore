@@ -8,3 +8,7 @@
 /deploy.local.env
 /dist/
 oldnpc.md
+
+# local client secret for systemd
+punch-client.env
+.punch-client-secret-rotated
